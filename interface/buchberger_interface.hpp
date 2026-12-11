@@ -3,11 +3,18 @@
 //#define DEBUG_BBA
 //#define DEBUGFILE_BBA
 #define OLD_REDTAIL
+//#define SINGULAR_KERNEL_NF(F,qideal,p,syz_comp,redTail,singular_options,bba_options,ecart,ecartF,status) kNF(F, qideal, p, syz_comp, (singular_options.is_element(INTSTRATEGY) ? 4 : 0)+(redTail ? 0 : 1))
+#define SINGULAR_KERNEL_NF(F,qideal,p,syz_comp,redTail,singular_options,bba_options,ecart,ecartF,status) ::singular_buchberger::kNFWithReducer(p, F, ecart, ecartF, syz_comp, redTail, bba_options.is_element(HOMOG), bba_options.is_element(HONEY), status)
+
+//#define PRINT_SPAIR_DEBUGFILE(file, itQ) debugfile << "("<<itQ->first.first<<","<<itQ->first.second<<","<<itQ->second.old_r<<") "
+#define PRINT_SPAIR_DEBUGFILE(file, itQ) debugfile << "("<<itQ->first.first<<","<<itQ->first.second<<") "
 
 #define HEAD_SIZE_FACTOR 1.0
 #define TIME_SCALE_FACTOR 2
 
-#define TRACE 0
+#define BBA_TRACE 0
+
+
 
 #define isSyzygy(p, syzComp) (syzComp>0 && (p!=NULL && p_GetComp(p, currRing) > syzComp))
 
@@ -17,12 +24,12 @@
 
 #define NO_NAME_MANGLING extern "C"
 
-#define sel_strat_larger_equal dp_length_larger_equal
-#define Q_larger_equal         dp_length_larger_equal
-//#define sel_strat_larger_equal posInL110_larger_equal
-//#define Q_larger_equal         posInL110_larger_equal
-
-
+// defines for bba options bitset
+#define HOMOG   0
+#define HONEY   1
+#define LEX     2
+#define GEBAUER 3
+#define OLDCRIT 4
 // defines for singular options bitset
 // std options (si_opt_1)
 #define PROT            0
@@ -120,7 +127,8 @@
 typedef struct spolyrec         *       poly;
 typedef struct sip_sideal       *      ideal;
 typedef struct skStrategy       *  kStrategy;
-//typedef struct sPairQueue_class * sPairQueue;
+struct sPairQueue_class;
+using sPairQueue = sPairQueue_class *;
 
 // types used by GPI-Space ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 using bitset     = gspc::pnet::type::bitsetofint::type;
@@ -249,7 +257,7 @@ public:
 
 inline void print_variant(GpiVariant const& v, int depth=0) {boost::apply_visitor(print_variant_visitor(depth), v);}
 
-inline bitset uint2bitset(long v1, long v2)
+inline bitset long2bitset(long v1, long v2)
 {
   bitset bs;
   unsigned long bit = 0;
@@ -270,7 +278,6 @@ inline bitset uint2bitset(long v1, long v2)
   }
   return bs;
 }
-
 
 /*
 #include <gspc/util/scoped_boost_asio_io_service_with_threads.hpp>
@@ -314,340 +321,6 @@ namespace bb
 */
 
 // Priority queue for managing s-poly reductions /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-template<typename K, typename V, typename Compare>
-class PriorityQueue {
-  // iterable container holding elements of type pair<K,V> sorted with respect to Compare with logarithmic insertion/removal and average constant time access by a key (of type K)
-private:
-    using SetType = std::set<std::pair<K,V>, Compare>;
-    using MapType = std::unordered_map<K,typename SetType::iterator>;
-
-    SetType entries;
-    Compare comp; // = "is-left-of"
-    MapType references;
-    unsigned long number_of_inserts;
-    long syz_comp;
-public:
-    PriorityQueue(long syz_comp)
-    : entries(Compare(syz_comp)), comp(Compare(syz_comp)), number_of_inserts(0), syz_comp(syz_comp) {}
-
-    using iterator = typename SetType::iterator;
-    using const_iterator = typename SetType::const_iterator;
-
-    iterator begin() { return entries.begin(); }
-    iterator end()   { return entries.end(); }
-
-    const_iterator begin() const { return entries.begin(); }
-    const_iterator end()   const { return entries.end(); }
-
-    const std::pair<K,V>& front() const {
-      return *(entries.begin());
-    }
-    const K& front_key() const {
-      return front().first;
-    }
-    const V& front_value() const {
-      return front().second;
-    }
-    const std::pair<K,V>& back() const {
-      return *(entries.rbegin());
-    }
-    const K& back_key() const {
-      return back().first;
-    }
-    const V& back_value() const {
-      return back().second;
-    }
-
-    std::size_t size() {
-      assert(entries.size()==references.size());
-      return entries.size();
-    }
-
-    // for debugging:
-    /*
-    std::size_t entries_size() {
-      return entries.size();
-    }
-    std::size_t references_size() {
-      return references.size();
-    }
-    SetType& get_entries() {
-      return entries;
-    }
-    MapType& get_references() {
-      return references;
-    }
-    int test_key(const K& key) {
-      typename MapType::iterator it = references.find(key);
-      if (it == references.end()) return -1;
-      return std::distance(entries.begin(), it->second);
-    }
-    int test_key_value(const std::pair<K,V>& key_value) {
-      typename SetType::iterator it = entries.find(key_value);
-      if (it == entries.end()) return -1;
-      return std::distance(entries.begin(), it);
-    }
-    */
-
-
-    std::pair<iterator,bool> push(const std::pair<K,V>& key_value) {
-      // Keep a strict one-to-one mapping between a key and a queue entry.
-      // Without this guard, duplicate keys can accumulate in `entries` while
-      // `references` only tracks the last one, corrupting queue operations.
-      /*
-      typename MapType::iterator existing = references.find(key_value.first);
-      if (existing != references.end()) {
-        return std::make_pair(existing->second, false);
-      }
-      */
-
-      std::pair<iterator,bool> res = entries.insert(key_value);
-      if (res.second) {
-        number_of_inserts++;
-        references[key_value.first] = res.first;
-      }
-      return res;
-    }
-    std::pair<iterator,bool> push(const K& key, const V& value) {
-      return push(std::make_pair(key,value));
-    }
-
-    const std::pair<K,V>& get(const K& key) const {
-      typename MapType::const_iterator it = references.find(key);
-      if (it == references.end()) throw std::runtime_error("Element not in queue");
-      return *(it->second);
-    }
-    const              V& get_value(const K& key) const {
-      return get(key).second;
-    }
-
-    iterator erase(const K& key) {
-      typename MapType::iterator it = references.find(key);
-      if (it == references.end()) return end();
-
-      iterator entry = it->second;
-      iterator next = entries.erase(entry);
-      references.erase(it);
-
-      return next;
-    }
-    iterator erase(iterator it) {
-      if (it == entries.end()) return end();
-      K key = (*it).first;
-
-      references.erase(key);
-      iterator next = entries.erase(it);
-
-      return next;
-    }
-
-    const std::pair<K,V>& top() const {
-      iterator it = entries.begin();
-      if (it == entries.end()) throw std::runtime_error("Queue empty");
-      return *it;
-    }
-    const              K& top_key() const {
-      return top().first;
-    }
-    const              V& top_value() const {
-      return top().second;
-    }
-
-    std::pair<K,V> pop() {
-      std::pair<K,V> entry = top();
-      erase(begin());
-      return entry;
-    }
-    K              pop_key() {
-      return pop().first;
-    }
-    V              pop_value() {
-      return pop().second;
-    }
-
-    iterator       find(const K& key) {
-      typename MapType::iterator it = references.find(key);
-      if(it==references.end()) return entries.end();
-      return it->second;
-    }
-    const_iterator find(const K& key) const {
-      typename MapType::const_iterator it = references.find(key);
-      if(it==references.end()) return entries.end();
-      return it->second;
-    }
-    iterator       find(const std::pair<K,V>& key_value) {
-      return (entries.find(key_value));
-    }
-    const_iterator find(const std::pair<K,V>& key_value) const {
-      return (entries.find(key_value));
-    }
-
-    bool contains_key(const K& key) const {
-      return (references.find(key)!=references.end());
-    }
-    bool contains(const std::pair<K,V>& key_value) const {
-      return (entries.find(key_value)!=entries.end());
-    }
-
-    unsigned long inserts()
-    {
-      return number_of_inserts;
-    }
-
-    long get_syz_comp()
-    {
-      return syz_comp;
-    }
-};
-
-namespace std {
-    template<>
-    struct hash<std::pair<int, int>> {
-        std::size_t operator()(const std::pair<int, int>& p) const noexcept {
-            return std::hash<int>()(p.first) ^ (std::hash<int>()(p.second) << 1);
-        }
-    };
-}
-
-struct Qdata {
-          int i;
-          int j;
-  mutable int old_r;
-          int deg_lcm;
-          int length;
-          GpiList l_spoly; // maybe make vector?
-          GpiList lcm;     // same
-          unsigned long tie_break;
-  mutable GpiList new_lead; // data needed to add reduction result as new GB element later
-  mutable bool PC;
-};
-
-inline bool dp_length_larger_equal(std::pair<std::pair<int,int>,Qdata> const& Qentry1, std::pair<std::pair<int,int>,Qdata> const& Qentry2, [[maybe_unused]] long syz_comp)
-{
-  GpiList T1 = Qentry1.second.lcm;
-  GpiList T2 = Qentry2.second.lcm;
-  int d1 = Qentry1.second.deg_lcm;
-  int d2 = Qentry2.second.deg_lcm;
-  int l1 = Qentry1.second.length;
-  int l2 = Qentry2.second.length;
-  //std::cout << " comparing T1 " << std::endl;
-  //print_variant(T1);
-  //std::cout << " ... and T2 " << std::endl;
-  //print_variant(T2);
-  GpiList::const_reverse_iterator it1 = T1.rbegin();
-  GpiList::const_reverse_iterator it2 = T2.rbegin();
-  int T1_comp = boost::get<int>(*it1); ++it1;
-  int T2_comp = boost::get<int>(*it2); ++it2;
-
-  /*
-  if(syz_comp>0) {
-    if(T2_comp>syz_comp && syz_comp>=T1_comp) {return true;}
-    if(T1_comp>syz_comp && syz_comp>=T2_comp) {return false;}
-    }
-    
-    if(syz_comp>0) {
-      if(T2_comp>syz_comp && syz_comp>=T1_comp) {return false;}
-      if(T1_comp>syz_comp && syz_comp>=T2_comp) {return true;}
-    }
-  */
-   
-  if(T1.size()!=T2.size()) {throw std::runtime_error ("exponent vectors have different lengths ("+std::to_string(T1.size())+" and "+std::to_string(T2.size())+") in dp_length_larger_equal");}
-  if(d1>d2) {return true;}
-  if(d1<d2) {return false;}
-
-  // add in length for input generators only (else length will be 0):
-  if(l1>l2) {return true;}
-  if(l1<l2) {return false;}
-
-  for(; it1 != T1.rend(); ++it1, ++it2)
-  {
-    int exp1 = boost::get<int>(*it1);
-    int exp2 = boost::get<int>(*it2);
-    if(exp1<exp2) {return true;}
-    if(exp1>exp2) {return false;}
-  }
-  if(T1_comp < T2_comp) {return false;}
-  if(T1_comp > T2_comp) {return true;}
-
-  return (Qentry1.second.tie_break >= Qentry2.second.tie_break);
-/*
-  int i1 = Qentry1.first.first;
-  int j1 = Qentry1.first.second;
-  int i2 = Qentry2.first.first;
-  int j2 = Qentry2.first.second;
-
-  if (i1>i2 || (i1==i2 && j1>=j2)) return true;
-
-  return false;
-*/
-}
-
-inline bool posInL110_larger_equal(GpiList & Qentry1, GpiList & Qentry2) // deprecated! Still uses old list-format instead of the Qdata struct.
-{
-  //GpiList lcm1 = get_list(Qentry1.back());
-  //GpiList lcm2 = get_list(Qentry2.back());
-  int d1 =  boost::get<int> (*std::next(Qentry1.begin(),2));
-  int d2 =  boost::get<int> (*std::next(Qentry2.begin(),2));
-  int l1 =  boost::get<int> (*std::next(Qentry1.begin(),3));
-  int l2 =  boost::get<int> (*std::next(Qentry2.begin(),3));
-  GpiList lspoly1 = get_list(*std::next(Qentry1.begin(),4));
-  GpiList lspoly2 = get_list(*std::next(Qentry2.begin(),4));
-  //if(lcm1.size()!=lcm2.size()) {throw std::runtime_error ("exponent vectors have different lengths in posInL110_larger_equal");}
-  if(lspoly1.size()!=lspoly2.size()) {throw std::runtime_error ("exponent vectors have different lengths in posInL110_larger_equal");}
-
-  GpiList::const_reverse_iterator it1 = lspoly1.rbegin();
-  GpiList::const_reverse_iterator it2 = lspoly2.rbegin();
-  int lspoly1_comp = boost::get<int>(*it1); ++it1;
-  int lspoly2_comp = boost::get<int>(*it2); ++it2;
-
-  if(lspoly2_comp==-1) {return true;}
-  if(lspoly1_comp==-1) {return false;}
-
-  if(d1>d2) {return true;}
-  if(d1<d2) {return false;}
-
-  if(l1>l2) {return true;}
-  for(; it1 != lspoly1.rend(); ++it1, ++it2)
-  {
-    int exp1 = boost::get<int>(*it1);
-    int exp2 = boost::get<int>(*it2);
-    if(exp1<exp2) {return true;}
-    if(exp1>exp2) {return false;}
-  }
-  if(lspoly1_comp < lspoly2_comp) {return false;}
-
-  return true;
-}
-
-/*
-inline bool Q_smaller(std::pair<std::pair<int,int>,Qdata> & Qentry1, std::pair<std::pair<int,int>,Qdata> & Qentry2)
-{
-  return (!Q_larger_equal(Qentry1, Qentry2));
-}
-
-inline bool Q_larger(std::pair<std::pair<int,int>,Qdata> & Qentry1, std::pair<std::pair<int,int>,Qdata> & Qentry2)
-{
-  return (Q_smaller(Qentry2, Qentry1));
-}
-*/
-
-struct QueueOrdering {
-  long syz_comp;
-  //ring test;
-
-  QueueOrdering(long syz_comp) : syz_comp(syz_comp) {} //std::ofstream("/scratch/wittmann/Singular_GPI_Space_buchberger/queue_ordering.txt", std::ios::app) << "QueueOrdering created, TESTRING:" << (test==NULL ? "NULL" : "NOT NULL") << std::endl;}
-
-  bool operator()(std::pair<std::pair<int,int>,Qdata> a, std::pair<std::pair<int,int>,Qdata> b) const {
-    //std::ofstream("/scratch/wittmann/Singular_GPI_Space_buchberger/queue_ordering.txt", std::ios::app) << "comparing s-pairs (" << a.first.first << "," << a.first.second << ") and (" << b.first.first << "," << b.first.second << "), TESTRING:" << (test==NULL ? "NULL" : "NOT NULL") << std::endl;
-    return !sel_strat_larger_equal(a, b, syz_comp); // "<", i.e. a comes first w.r.t. Singulars s-pair selection strategy
-  }
-};
-
-using sPairQueue = PriorityQueue<std::pair<int,int>,Qdata,QueueOrdering>;
-// keys:    s-pair indices (i,j) where i<j
-// values:  struct of necessary information to sort s-pairs (degree, lead monomial, length, etc.)
-// Compare: ordering of s-polnomials, should be the same as in Singular (has access to keys AND values)
 
 
 // helper functions for handling lead monomials (represented as exponent vectors) ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -846,146 +519,8 @@ inline GpiList lead_of_spoly(std::vector<std::vector<int>> const&  Mi, std::vect
 
 // Queue operations //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-inline sPairQueue queue_init(const GpiList& lead_data, long syz_comp)
-{
-  sPairQueue Q(syz_comp);
 
-  // default dummy values:
-  int old_r = -1;
-  bool PC = false;
-  GpiList new_lead = {};
-
-  // insert initial generators into Queue, except the first one which is already considered an element of the basis
-  int i = 2;
-  for(GpiList::const_iterator Li = lead_data.begin(); Li != lead_data.end(); ++Li,i++)
-  {
-    GpiList::const_iterator it = get_list(*Li).begin();
-
-    int deg_lcm = boost::get<int>(*it); ++it;
-    int length = boost::get<int>(*it); ++it;
-    GpiList l_spoly = get_list(*it); ++it;
-    GpiList lcm = get_list(*it); ++it;
-
-    unsigned long tie_break = Q.inserts();
-  
-    Qdata data = {i, i, old_r, deg_lcm, length, l_spoly, lcm, tie_break, new_lead, PC};
-    Q.push(std::make_pair(i,i),data);
-  }
-
-  return Q;
-}
-
-
-inline void queue_insert(sPairQueue& Q, int i, int j, int old_r, std::vector<std::vector<int>> const&  Mi, std::vector<std::vector<int>> const&  Mj, std::vector<int> const& lcm_vec, bool PC=false)
-{
-  //FIX: std::ofstream ijFile(base_filename+"queue/started/"+std::to_string(i)+"_"+std::to_string(j));
-  //FIX: ijFile << (int) 0; // initialize old_r
-  //FIX: ijFile.close();
-
-  int deg_lcm = deg(lcm_vec);
-  GpiList lcm = vec2list(lcm_vec);
-
-  //std::cout << "inserting element with lcm " << std::endl;
-  //print_variant(lcm);
-
-  GpiList l_spoly = lead_of_spoly(Mi,Mj,lcm_vec);
-
-  unsigned long tie_break = Q.inserts();
-
-  //GpiList data = {i, j, deg_lcm, (int) 0, l_spoly, tie_break, lcm};
-  Qdata data = {i, j, old_r, deg_lcm, (int) 0, l_spoly, lcm, tie_break, GpiList({}), PC};
-  //QUEUE std::cout << "  queue_insert before: test_key=" << Q.test_key(std::make_pair(i,j)) << ", test_key_value=" << Q.test_key_value(std::make_pair(std::make_pair(i,j),data)) << std::endl;
-  Q.push(std::make_pair(i,j),data);
-  //QUEUE std::cout << "  queue_insert after:  test_key=" << Q.test_key(std::make_pair(i,j)) << ", test_key_value=" << Q.test_key_value(std::make_pair(std::make_pair(i,j),data)) << std::endl;
-}
-
-inline sPairQueue::iterator queue_mark_paused_i_j(sPairQueue& Q, int i, int j, GpiVariant NF) // mark index (i,j) in Q as paused
-{
-  GpiList new_lead = get_list(peek("lead_data",NF)->get());
-	int old_r = boost::get<int>(peek("old_r",NF)->get());
-  #ifdef DEBUG_BBA
-  size_t Qs = Q.size();
-  std::cout << "queue_mark_paused_i_j (" << i << "," << j << "), size="<<Qs<<"\n";
-  #endif
-  std::pair<int,int> indices = std::make_pair(std::min(i,j),std::max(i,j));
-  //FIX: std::ofstream ijFile(base_filename+"queue/started/"+std::to_string(std::min(i,j))+"_"+std::to_string(std::max(i,j)));
-  //FIX: ijFile << old_r;
-  //FIX: ijFile.close();
-
-  //QUEUE std::cout << "  queue_mark_paused_i_j before: test_key=" << Q.test_key(indices) << std::endl;
-  sPairQueue::iterator itQ = Q.find(indices);
-  if (itQ!=Q.end()) {
-    (itQ->second).old_r = old_r;
-    (itQ->second).new_lead = new_lead;
-  }
-  //QUEUE std::cout << "  queue_mark_paused_i_j after:  test_key=" << Q.test_key(indices) << std::endl;
-  #ifdef DEBUG_BBA
-  std::cout << "queue size in queue_mark_paused_i_j: "<<Qs<<" ---> "<<Q.size()<<"\n";
-  #endif
-
-  return itQ;
-}
-
-inline sPairQueue::iterator queue_delete_i_j(sPairQueue& Q, int i, int j, [[maybe_unused]] std::string to_filename, int* nsyzpairs, int i_is_syzygy, bool* deleted=NULL) // remove index (i,j) from Q
-{
-  #ifdef DEBUG_BBA
-  size_t Qs = Q.size();
-  std::cout << "queue_delete_i_j (" << i << "," << j << "), size="<<Qs<<"\n";
-  #endif
-  std::pair<int,int> indices = std::make_pair(std::min(i,j),std::max(i,j));
-
-  //FIX: std::remove((base_filename+"queue/started/"+std::to_string(std::min(i,j))+"_"+std::to_string(std::max(i,j))).c_str());
-  //FIX: std::ofstream ijFile(base_filename+"queue/"+to_filename+"/"+std::to_string(std::min(i,j))+"_"+std::to_string(std::max(i,j))); ijFile.close();
-
-  sPairQueue::iterator itQ = Q.end();
-  if (Q.contains_key(indices)) {
-    if (deleted!=NULL) {*deleted=true;}
-    (*nsyzpairs) -= i_is_syzygy; // if i is a syzygy, then all pairs (i,k) are syzygy pairs and we must decrease the counter
-    //QUEUE std::cout << "  queue_delete_i_j before: test_key=" << Q.test_key(indices) << std::endl;
-    itQ = Q.erase(indices);
-    //QUEUE std::cout << "  queue_delete_i_j after:  test_key=" << Q.test_key(indices) << std::endl;
-  }
-  else {
-    if (deleted!=NULL) {*deleted=false;}
-  }
-  //Q.erase(Qind[indices]);
-  //Qind.erase(indices);
-  #ifdef DEBUG_BBA
-  std::cout << "queue size in queue_delete_i_j: "<<Qs<<" ---> "<<Q.size()<<"\n";
-  #endif
-
-  return itQ;
-}
-
-inline void queue_delete_i(sPairQueue& Q, int i, int r, [[maybe_unused]] std::string to_filename, int* nsyzpairs, int i_is_syzygy) // remove indices (i,j) and (j,i) from Q (for all j)
-{
-  #ifdef DEBUG_BBA
-  size_t Qs = Q.size();
-  std::cout << "queue_delete_i (" << i << ")\n";
-  #endif
-  for (int k=1; k<=r; k++)
-  {
-    std::pair<int,int> indices = std::make_pair(std::min(i,k),std::max(i,k));
-    if(Q.contains_key(indices))
-    {
-      //std::cout << "\n("<<std::min(i,k)<<","<<std::max(i,k)<<")" << " == " << "("<< boost::get<int>((*Qind[indices]).front()) <<","<< boost::get<int>(*std::next((*Qind[indices]).begin())) <<")" << "\n";
-      //GpiList data = Q.get_value(indices);// *(Qind[indices]);
-      if (Q.contains_key(indices)) {
-        (*nsyzpairs) -= i_is_syzygy; // if i is a syzygy, then all pairs (i,k) are syzygy pairs and we must decrease the counter
-        //QUEUE std::cout << " queue_delete_i  before: test_key=" << Q.test_key(indices) << std::endl;
-        Q.erase(indices);
-        //QUEUE std::cout << " queue_delete_i  after:  test_key=" << Q.test_key(indices) << std::endl; 
-      }
-      //FIX: std::remove((base_filename+"queue/started/"+std::to_string(std::min(i,k))+"_"+std::to_string(std::max(i,k))).c_str());
-      //FIX: std::ofstream ijFile (base_filename+"queue/"+to_filename+"/"+std::to_string(std::min(i,k))+"_"+std::to_string(std::max(i,k))); ijFile.close();
-    }
-  }
-
-  #ifdef DEBUG_BBA
-  std::cout << "queue size in queue_delete_i: "<<Qs<<" ---> "<<Q.size()<<"\n";
-  #endif
-}
-
+/*
 inline void serialize_queue(sPairQueue Q , std::string filenameQ, int nvars)
 {
 
@@ -998,7 +533,7 @@ inline void serialize_queue(sPairQueue Q , std::string filenameQ, int nvars)
   //std::cout << "nvars: " << nvars << std::endl;
   //std::cout << "size: " << Q.size() << std::endl;
 
-  for(sPairQueue::iterator Qit=Q.begin(); Qit!=Q.end(); ++Qit)
+  for(sPairQueue_class::iterator Qit=Q.begin(); Qit!=Q.end(); ++Qit)
   {
     Qdata entry = (*Qit).second;
 
@@ -1088,23 +623,12 @@ inline sPairQueue deserialize_queue(std::string filenameQ)
 
   return Q;
 }
+*/
 
 
 // for debugging /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-inline void displayQ(sPairQueue Q, std::ofstream& debugfile) // for debugging
-{
-  for (sPairQueue::const_iterator itQ = Q.begin(); itQ!=Q.end(); ++itQ)
-  {
-    int index_i = (itQ->first ).first;
-    int index_j = (itQ->first ).second;
-    int old_r   = (itQ->second).old_r;
-    #ifdef DEBUG_BBA
-    std::cout << "    ("<< index_i<<","<<index_j<<","<<old_r<<")" << std::endl;
-    #endif
-    debugfile << "("<< index_i<<","<<index_j<<","<<old_r<<") ";
-  }
-}
+
 
 inline std::string joblist_to_string(GpiList L)
 {
@@ -1177,6 +701,10 @@ inline bool test_CC(std::vector<int> const& lcm_i_j, std::vector<int> const& Mi,
 
 
 
+
+
+// Singular Buchberger interface functions for computing and reducing Groebner bases, initializing the system, and reading generators.
+
 NO_NAME_MANGLING
 void singular_buchberger_compute(std::string const& singular_library_name,
 																 std::string const& singular_function_name,
@@ -1186,6 +714,7 @@ void singular_buchberger_compute(std::string const& singular_library_name,
 																 std::vector<boost::variant<long*,std::string*,GpiList*,GpiBigint*>> &args_inout,
 																 std::vector<boost::variant<long*,std::string*,GpiList*,GpiBigint*>> &out,
 																 std::vector<GpiList*> &out_many,
+                                                                 bitset const& singular_options,
 															 	 bool delete_files,
                                  bool silent);
 
@@ -1193,24 +722,29 @@ NO_NAME_MANGLING
 void singular_init(std::string const& base_filename,
                    std::string const& input,
                    bool prev_queue_had_started,
+                   GpiList& ecarts_GB,
                    std::vector<std::vector<std::vector<int> > >* Mvec,
                    long* nworkers,
                    GpiList* degBounds,
                    long* target_time,
                    long* max_batch_size,
                    double* head_size_factor,
-                   GpiList* si_opt,
+                   bitset* singular_options,
+                   bitset* bba_options,
                    GpiList* queue_lead_data,
                    int* prev_r,
                    long* syz_comp,
                    long* red_syz,
                    long* measure_timings,
                    int* rank,
+#ifdef DEBUGFILE_BBA
+                   std::string* first_elem,
+#endif
                    GpiMap* runtime);
 
 NO_NAME_MANGLING
 void singular_buchberger_compute_NF(std::string const& base_filename,
-                                    std::list<poly> const& generators,
+                                    std::vector<poly> const& generators,
                                     int r,
                                     int index_i,
                                     int index_j,
@@ -1219,17 +753,22 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
                                     long syz_comp,
                                     long red_syz,
                                     bitset const& singular_options,
+                                    [[maybe_unused]] bitset const& bba_options,
+                                    [[maybe_unused]] int spoly_ecart,
+                                    [[maybe_unused]] std::vector<int> const& ecartF,
+                                    int deg_l_spoly,
                                     long measure_timings,
                                     GpiMap* runtime,
                                     GpiList* NF);
 
 NO_NAME_MANGLING
 poly read_generator (std::string const& base_filename,
-                     int k);
+                     int k,
+                     bitset const& singular_options);
 
 NO_NAME_MANGLING
 void singular_buchberger_reduce_GB(std::string const& base_filename,
-                                   std::list<poly> const& generators,
+                                   std::vector<poly> const& generators,
                                    int generator_name,
                                    int generator_index,
                                    int save_index,
@@ -1238,11 +777,120 @@ void singular_buchberger_reduce_GB(std::string const& base_filename,
                                    long syz_comp,
                                    long red_syz,
                                    bitset const& singular_options,
+                                   [[maybe_unused]] bitset const& bba_options,
                                    long measure_timings,
                                    GpiMap* runtime);
 
 NO_NAME_MANGLING
-void tail_reduce(std::list<poly>  * generators,
+void tail_reduce(std::vector<poly>  * generators,
                  bitset const& singular_options,
                  std::string const& from_filename,
-                 std::string const& to_filename);
+                 std::string const& to_filename,
+                 std::vector<int> & ecarts,
+                 sPairQueue const& Q,
+                 int i, int j);
+
+NO_NAME_MANGLING
+void save_new_gen(std::vector<poly>  * generators,
+                  std::string const& from_filename,
+                  std::string const& to_filename,
+                  std::vector<int> & ecarts,
+                  sPairQueue const& Q,
+                  int i, int j,
+                  bitset const& singular_options);
+
+//Queue operations, implementation in implementation.cpp:
+
+NO_NAME_MANGLING
+sPairQueue queue_init(std::string const& base_filename, GpiList const& lead_data, long syz_comp, bitset const& bba_options, bitset const& singular_options);
+
+NO_NAME_MANGLING
+sPairQueue queue_init_empty(long syz_comp, bitset const& bba_options, bitset const& singular_options);
+
+NO_NAME_MANGLING
+int queue_merge(sPairQueue Q, sPairQueue Q_new);
+
+NO_NAME_MANGLING
+void queue_delete(sPairQueue Q);
+
+NO_NAME_MANGLING
+bool queue_insert(sPairQueue Q, int i, int r, int old_r, std::vector<poly> const& generators, std::vector<int> const& ecarts, bitset const& bba_options, bitset const& singular_options, std::string& prot_str, bool PC, std::vector<bool>& pairtest);
+
+NO_NAME_MANGLING
+bool queue_check_CC_and_insert(sPairQueue B, int i, int r, int old_r, std::vector<poly> const& generators, std::vector<int> const& ecarts, bitset const& bba_options, bitset const& singular_options, int& nsyzpairs, int r_is_syzygy, std::string& prot_str, bool PC, std::vector<bool>& pairtest, long& chaincrit_counter);
+
+NO_NAME_MANGLING
+void queue_mark_paused_i_j(sPairQueue Q, int i, int j, GpiVariant NF); // mark index (i,j) in Q as paused
+
+NO_NAME_MANGLING
+int queue_delete_i_j(sPairQueue Q, int i, int j, [[maybe_unused]] std::string to_filename, int& nsyzpairs, int i_is_syzygy, bool* deleted); // remove index (i,j) from Q
+
+NO_NAME_MANGLING
+int queue_delete_i(sPairQueue Q, int i, int r, [[maybe_unused]] std::string to_filename, int& nsyzpairs, int i_is_syzygy); // remove indices (i,j) and (j,i) from Q (for all j)
+
+NO_NAME_MANGLING
+int queue_delete_by_CC(sPairQueue Q,
+                       int r,
+                       std::vector<std::vector<std::vector<int> > > const& Mvec,
+                       GpiSet& new_blacklist,
+                       int& nsyzpairs,
+                       int r_is_syzygy,
+                       long& chaincrit_counter,
+                       long& cancelled_s_pair_counter
+#ifdef DEBUGFILE_BBA
+                       , std::ofstream& debugfile
+#endif
+                       );
+
+NO_NAME_MANGLING
+int queue_delete_by_CC_and_merge(sPairQueue Q,
+                                 sPairQueue Q_new,
+                                 int r,
+                                 std::vector<poly> const& generators,
+                                 std::vector<int> const& ecarts,
+                                 GpiSet& new_blacklist,
+                                 int& nsyzpairs,
+                                 int r_is_syzygy,
+                                 bitset const& singular_options,
+                                 bitset const& bba_options, 
+                                 long& chaincrit_counter,
+                                 long& cancelled_s_pair_counter,
+                                 std::vector<bool> const& pairtest
+#ifdef DEBUGFILE_BBA
+                                  , std::ofstream& debugfile
+#endif
+                       );
+
+NO_NAME_MANGLING
+void queue_get_job_list(sPairQueue Q,
+                        long head_size,
+                        int r,
+                        GpiSet const& syzygy_indices,
+                        GpiList& update_job_queue
+#ifdef DEBUGFILE_BBA
+                        , std::ofstream& debugfile
+#endif
+                        );
+
+NO_NAME_MANGLING
+std::pair<std::pair<int,int>,std::pair<int,GpiList>> queue_top(sPairQueue Q);
+
+NO_NAME_MANGLING
+std::size_t queue_size(sPairQueue Q);
+
+NO_NAME_MANGLING
+int queue_deg_i_j(sPairQueue Q, int i, int j);
+
+NO_NAME_MANGLING
+int queue_lead_deg(sPairQueue Q); 
+
+NO_NAME_MANGLING
+std::vector<int> init_ecarts(poly g1, bitset const& singular_options);
+
+NO_NAME_MANGLING
+std::string poly_to_string(poly p, bitset const& singular_options);
+
+NO_NAME_MANGLING
+void displayQ(sPairQueue Q, 
+              std::ofstream& debugfile,
+              std::string name); // for debugging

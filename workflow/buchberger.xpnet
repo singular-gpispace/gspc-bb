@@ -11,6 +11,7 @@
 		<place name="place_base_filename" type="string"/>
 		<place name="place_installdir" type="string"/>
 		<place name="place_singular_options" type="bitset"/>
+		<place name="place_bba_options" type="bitset"/>
 		<place name="place_input" type="string"/>
 		<place name="place_output" type="string"/>
 		<place name="place_BB_finished" type="control"/>
@@ -21,7 +22,7 @@
 					<value>0</value>
 			</token>
 		</place>
-		<place name="place_update_r" type="pair__int__set"/>
+		<place name="place_update_r" type="tuple__int__list__set"/>
 		<place name="place_M" type="list"/>
 		<place name="place_balNF" type="control"/>
 		<place name="place_job_queue" type="list"/>
@@ -33,6 +34,7 @@
 		<place name="place_NF" type="reduction_result"/>
 		<place name="place_needed_indices" type="needed_index"/>
 		<place name="place_generator_indices" type="list"/>
+		<place name="place_ecarts_GB" type="list"/>
 		<place name="place_blacklist" type="set"/>
 		<place name="place_degBounds" type="list"/>
 		<place name="place_nworkers" type="unsigned long"/>
@@ -81,6 +83,8 @@
 				<out name="blacklist" type="set"/>
 				<out name="r" type="int"/>
 				<out name="M" type="list"/>
+				<out name="ecarts_GB" type="list"/>
+				<out name="bba_options" type="bitset"/>
 				<out name="singular_options" type="bitset"/>
 				<out name="NF_list" type="list"/>
 				<out name="runtime" type="map"/>
@@ -99,7 +103,7 @@
 				<out name="syzygy_indices" type="set"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_init(NF_list, started_indices, installdir, degBounds, nworkers, runtime, base_filename, input, r, M, singular_options, balNF, blacklist, BB_finished, NF, syz_comp, red_syz, measure_timings, job_queue, job_queue_running, max_batch_size, head_size_factor, target_time, current_time, mv_avg_base, rank, syzygy_indices)">
+							  function="function_init(NF_list, started_indices, installdir, degBounds, nworkers, runtime, base_filename, input, r, M, ecarts_GB, bba_options, singular_options, balNF, blacklist, BB_finished, NF, syz_comp, red_syz, measure_timings, job_queue, job_queue_running, max_batch_size, head_size_factor, target_time, current_time, mv_avg_base, rank, syzygy_indices)">
 				  <cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -155,12 +159,17 @@
     
 						long nworkers_long=0; // max number of workers given to NF_of_spoly transition
 						int prev_r=0; // value of r from a previous computation that is being continued
-						GpiList si_opt;
 						GpiList queue_lead_data;
 						std::vector<std::vector<std::vector<int> > > Mvec; // lead monomials as a vector of exponent vectors (last entry = component)
-						RESOLVE_INTERFACE_FUNCTION(singular_init) (base_filename, input, prev_queue_had_started, &Mvec, &nworkers_long, &degBounds, &target_time, &max_batch_size, &head_size_factor, &si_opt, &queue_lead_data, &prev_r, &syz_comp, &red_syz, &measure_timings, &rank, &runtime);
+						#ifdef DEBUGFILE_BBA
+						std::string first_elem;
+						#endif
+						RESOLVE_INTERFACE_FUNCTION(singular_init) (base_filename, input, prev_queue_had_started, ecarts_GB, &Mvec, &nworkers_long, &degBounds, &target_time, &max_batch_size, &head_size_factor, &singular_options, &bba_options, &queue_lead_data, &prev_r, &syz_comp, &red_syz, &measure_timings, &rank,						
+#ifdef DEBUGFILE_BBA
+                        &first_elem,
+#endif
+						&runtime);
 						nworkers = (unsigned long) nworkers_long;
-						singular_options = uint2bitset(boost::get<long>(si_opt.front()), boost::get<long>(si_opt.back()));
 						current_time.avg = static_cast<double>(target_time); // thus in the initial iteration(s) of NF_of_spoly the batch size will be 1
 						current_time.total = 0.0;
 						current_time.count = 0.0;
@@ -170,6 +179,10 @@
 						std::ofstream prot_file(base_filename+"prot.txt", std::ios::app);
 						if (singular_options.is_element(INTSTRATEGY)) { prot_file << "{intStrategy}"; }
 						if (singular_options.is_element(REDTAIL)) { prot_file << "{redTail}"; }
+						if (singular_options.is_element(NOT_SUGAR)) { prot_file << "{notSugar}"; }
+						if (bba_options.is_element(HOMOG)) { prot_file << "[homog]"; }
+						if (bba_options.is_element(HONEY)) { prot_file << "[honey]"; }
+						if (bba_options.is_element(LEX)) { prot_file << "[lex]"; }
 						if (singular_options.is_element(PROT) && syz_comp>0) { prot_file << "{"<<syz_comp<<"}"; }
 						prot_file.close();
 
@@ -191,9 +204,9 @@
 						if (prev_r>0 && prev_queue_had_started) // use previous state to initialize Q(ueue) (BROKEN!)
 						{
 							r=prev_r;
-							if(TRACE>0)
+							if(BBA_TRACE>0)
 							{
-								prev_r=TRACE;
+								prev_r=BBA_TRACE;
 							}
 							int j=1;
 							for (std::vector<std::vector<std::vector<int> > >::iterator Mj=Mvec.begin(); j<=r; ++Mj, j++)
@@ -356,7 +369,7 @@
 						batch_size = std::min(batch_size, max_batch_size);
 						batch_size = std::max(batch_size, 1L);
 						long head_size = batch_size * nworkers * head_size_factor;
-						for(sPairQueue::iterator entry=Q.begin(); insert_counter<head_size && entry!=Q.end(); ++entry)
+						for(sPairQueue_class::iterator entry=Q.begin(); insert_counter<head_size && entry!=Q.end(); ++entry)
 						{
 							std::pair<int,int> indices = entry->first;
 							bool PC = (entry->second).PC;
@@ -377,16 +390,16 @@
 						}
 						else
 						{
-							GpiVariant queue_init;
-							poke("i", queue_init, (int) 0);
-							poke("j", queue_init, (int) 0);
-							poke("old_r", queue_init, (int) -2);
-							poke("lead_data", queue_init, queue_lead_data);
-							NF.emplace_back(queue_init);
+							GpiVariant queue_init_token;
+							poke("i", queue_init_token, (int) 0);
+							poke("j", queue_init_token, (int) 0);
+							poke("old_r", queue_init_token, (int) -2);
+							poke("lead_data", queue_init_token, queue_lead_data);
+							NF.emplace_back(queue_init_token);
 						}
 
 						#ifdef DEBUG_BBA
-						std::cout << runtime_start << ": ----------------------------- Q.size() after init: " << Q.size() << std::endl;
+						//std::cout << runtime_start << ": ----------------------------- Q.size() after init: " << Q.size() << std::endl;
 						std::cout << runtime_start << ": --------------- started_indices.size() after init: " << started_indices.size() << std::endl;
 						#endif
 
@@ -427,8 +440,11 @@
 						}
 						debugfile << "\n";
 
-						displayQ(Q, debugfile);
+						//RESOLVE_INTERFACE_FUNCTION(displayQ) (Q, debugfile);
 						debugfile << "\n\n";
+					
+						debugfile << "(1,1) --> p[1] = " << first_elem <<"\n";
+
 						debugfile.close();
 						#endif
 
@@ -446,7 +462,8 @@
 						//QQ serialize_queue(Q, base_filename+"queue/Q", nvars);
 
 						double runtime_stop = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-						if (measure_timings != 0) {
+						if (measure_timings != 
+0) {
 							/*
 							runtime[(std::string) "PRODUCT CRITERION"] = GpiList({-1.0, -1.0, -1.0, prodcrit_counter});
 							runtime[(std::string) "DIFFERENT COMPONENT"] = GpiList({-1.0, -1.0, -1.0,  diff_comp_counter});
@@ -468,8 +485,10 @@
 			<connect-out port="blacklist" place="place_blacklist"/>
 			<connect-out port="r" place="place_r"/>
 			<connect-out port="M" place="place_M"/>
+			<connect-out port="ecarts_GB" place="place_ecarts_GB"/>
 			<connect-out port="NF_list" place="place_NF_list"/>
 			<connect-out port="runtime" place="place_runtime"/>
+			<connect-out port="bba_options" place="place_bba_options"/>
 			<connect-out port="singular_options" place="place_singular_options"/>
 			<connect-out port="job_queue" place="place_job_queue"/>
 			<connect-out port="job_queue_running" place="place_job_queue_running"/>
@@ -543,12 +562,14 @@
 				<in name="base_filename" type="string"/>
 				<in name="blacklist" type="set"/>
 				<in name="singular_options" type="bitset"/>
+				<in name="bba_options" type="bitset"/>
 				<in name="r" type="int"/>
 				<in name="syz_comp" type="long"/>
 				<in name="red_syz" type="long"/>
 				<in name="target_time" type="long"/>
 				<in name="measure_timings" type="long"/>
 				<in name="M" type="list"/>
+				<in name="ecarts_GB" type="list"/>
 				<in name="started_indices" type="list"/>
 				<inout name="balNF" type="control"/>
 				<out name="started_indices_out" type="list"/>
@@ -557,7 +578,7 @@
 				<out name="runtime" type="map"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_NF_of_spoly(runtime, base_filename, singular_options, r, syz_comp, red_syz, target_time, measure_timings, started_indices, started_indices_out, NF, NF_runtime, blacklist, M)">
+							  function="function_NF_of_spoly(runtime, base_filename, singular_options, bba_options, r, syz_comp, red_syz, target_time, measure_timings, started_indices, started_indices_out, NF, NF_runtime, blacklist, M, ecarts_GB)">
 					<cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -581,6 +602,8 @@
 							int started_indices_j      = boost::get<int>(peek("j"     ,*sit)->get());
 							int started_indices_old_r  = boost::get<int>(peek("old_r" ,*sit)->get());
 							int started_indices_syzygy = boost::get<int>(peek("syzygy",*sit)->get());
+							int started_indices_ecart  = boost::get<int>(peek("ecart" ,*sit)->get());
+							int started_indices_deg_l_spoly = boost::get<int>(peek("deg_l_spoly",*sit)->get());
 
 
 							bool i_cancelled  = (blacklist.find(started_indices_i)                             !=blacklist.end());
@@ -594,11 +617,11 @@
 							double read_poly_start = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
 
 							// add generators to a static variable, so each element will be read in only once per worker
-							static std::list<poly> generators;
+							static std::vector<poly> generators;
 							//static_assert(sizeof(poly)==sizeof(void*));
 							for (int k=generators.size()+1; k<=r; k++)
 							{
-								generators.emplace_back(RESOLVE_INTERFACE_FUNCTION(read_generator) (base_filename, k));
+								generators.emplace_back(RESOLVE_INTERFACE_FUNCTION(read_generator) (base_filename, k, singular_options));
 							}
 
 							double read_poly_stop = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
@@ -606,7 +629,7 @@
 								runtime[(std::string) "reading generators in NF_of_spoly (static)"] = GpiList({-1.0, read_poly_stop, read_poly_stop-read_poly_start, 1L});
 							}
 
-							RESOLVE_INTERFACE_FUNCTION(singular_buchberger_compute_NF) (base_filename, generators, r, started_indices_i, started_indices_j, started_indices_old_r, started_indices_syzygy, syz_comp, red_syz, singular_options, measure_timings, &runtime, &NF); //## handle runtime better (maybe pass a temp. variable and then add to runtime?)
+							RESOLVE_INTERFACE_FUNCTION(singular_buchberger_compute_NF) (base_filename, generators, r, started_indices_i, started_indices_j, started_indices_old_r, started_indices_syzygy, syz_comp, red_syz, singular_options, bba_options, started_indices_ecart, list2vec(ecarts_GB), started_indices_deg_l_spoly, measure_timings, &runtime, &NF); //## handle runtime better (maybe pass a temp. variable and then add to runtime?)
 
 							#ifdef DEBUG_BBA
 							if(NF.size()>NF_size)
@@ -642,12 +665,14 @@
 			<connect-read port="base_filename" place="place_base_filename"/>
 			<connect-read port="blacklist" place="place_blacklist"/>
 			<connect-read port="singular_options" place="place_singular_options"/>
+			<connect-read port="bba_options" place="place_bba_options"/>
 			<connect-read port="r" place="place_r"/>
 			<connect-read port="syz_comp" place="place_syz_comp"/>
 			<connect-read port="red_syz" place="place_red_syz"/>
 			<connect-read port="target_time" place="place_target_time"/>
 			<connect-read port="measure_timings" place="place_measure_timings"/>
 			<connect-read port="M" place="place_M"/>
+			<connect-read port="ecarts_GB" place="place_ecarts_GB"/>
 			<connect-in port="started_indices" place="place_started_indices"/>
 			<connect-inout port="balNF" place="place_balNF"/>
 			<connect-out-many port="started_indices_out" place="place_started_indices"/>
@@ -688,6 +713,7 @@
 				<in name="degBounds" type="list"/>
 				<in name="NF_list_input" type="list"/>
 				<in name="r_in" type="int"/>
+				<in name="ecarts_GB_in" type="list"/>
 				<in name="blacklist" type="set"/>
 				<in name="enable_update_Q_1" type="control"/>
 				<in name="enable_update_Q_2" type="control"/>
@@ -696,6 +722,7 @@
 				<in name="max_batch_size" type="long"/>
 				<in name="head_size_factor" type="double"/>
 				<in name="singular_options" type="bitset"/>
+				<in name="bba_options" type="bitset"/>
 				<in name="syz_comp" type="long"/>
 				<in name="red_syz" type="long"/>
 				<in name="rank" type="int"/>
@@ -712,7 +739,7 @@
 				<out name="BB_finished" type="list"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_update_Q(paused_indices, NF_list_input, enable_get_NF_list, installdir, degBounds, runtime, base_filename, r_in, n_syzygies, syzygy_indices, update_r, enable_update_Q_2_out, M, BB_finished, blacklist, nT_started_indices, nworkers, update_job_queue, target_time, current_time, max_batch_size, head_size_factor, singular_options, syz_comp, red_syz, rank, measure_timings)">
+							  function="function_update_Q(paused_indices, NF_list_input, enable_get_NF_list, installdir, degBounds, runtime, base_filename, r_in, ecarts_GB_in, n_syzygies, syzygy_indices, update_r, enable_update_Q_2_out, M, BB_finished, blacklist, nT_started_indices, nworkers, update_job_queue, target_time, current_time, max_batch_size, head_size_factor, singular_options, bba_options, syz_comp, red_syz, rank, measure_timings)">
 				  <cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -760,23 +787,25 @@
 					}
 
 
-					static sPairQueue Q = queue_init(init_lead_data, syz_comp); //deserialize_queue(base_filename+"queue/Q");
+					static sPairQueue Q = RESOLVE_INTERFACE_FUNCTION(queue_init) (base_filename, init_lead_data, syz_comp, bba_options, singular_options); //deserialize_queue(base_filename+"queue/Q");
 					static int lead_deg = -1;
 					static int nsyzpairs = 0;
 					//static std::set<int> syzygy_indices = {}; // only needed if red_syz is set
 					//static sPairQueue_by_indices  Qind = Q_Qind.second;
-
+					
 					// add generators to a static variable, so each element will be read in only once per worker
-					static std::list<poly> generators;
+					static std::vector<poly> generators;
 					//static_assert(sizeof(poly)==sizeof(void*));
+					GpiList new_ecarts_GB = ecarts_GB_in;
 					for (int k=generators.size()+1; k<=r; k++)
 					{
 						//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": reading generator " << k << std::endl;
-						generators.emplace_back(RESOLVE_INTERFACE_FUNCTION(read_generator) (base_filename, k));
+						generators.emplace_back(RESOLVE_INTERFACE_FUNCTION(read_generator) (base_filename, k, singular_options));
 					}
+					std::vector<int> ecarts = list2vec(new_ecarts_GB); // = RESOLVE_INTERFACE_FUNCTION(init_ecarts) (generators[0], singular_options);
 
 					#ifdef DEBUG_BBA
-					std::cout << runtime_start << ": ENTERING UPDATE_Q:  Q.size()="<<Q.size()<<", nT_started_indices="<<nT_started_indices<<", nworkers="<<nworkers<< std::endl;
+					std::cout << runtime_start << ": ENTERING UPDATE_Q:  Q-size()="<<RESOLVE_INTERFACE_FUNCTION(queue_size)(Q)<<", nT_started_indices="<<nT_started_indices<<", nworkers="<<nworkers<< std::endl;
 					#endif
 
 					// (A) initialize
@@ -828,38 +857,93 @@
 					}
 
 
+
+					// (E) remove 0-reductions from the queue
+					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (E) remove 0-reductions from the queue" << std::endl;
+					int Q_size=RESOLVE_INTERFACE_FUNCTION(queue_size)(Q);
+					bool first=true;
+					for (std::set<std::pair<int,int> >::const_iterator itNF0=zero_reductions.begin(); itNF0!=zero_reductions.end(); ++itNF0)
+					{
+						int index_i = itNF0->first;
+						int index_j = itNF0->second;
+						#ifdef DEBUGFILE_BBA
+						/*
+						if (first) {
+							debugfile << "0: ";
+							first = false;
+						}
+						debugfile << "("<<index_i<<","<<index_j<<") ";
+						*/
+						debugfile << "0: ("<<index_i<<","<<index_j<<")\n";
+						#endif
+						remove_from_running.insert(GpiList({index_i,index_j}));
+						//QUEUE std::cout << " (E) queue_delete_i_j (zero_reduction) before: entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
+						bool deleted;
+						Q_size = RESOLVE_INTERFACE_FUNCTION(queue_delete_i_j) (Q, index_i, index_j, "zero_reduction", nsyzpairs, syzygy_indices.find(index_i)!=syzygy_indices.end() ? 1 : 0, &deleted);
+						//QUEUE std::cout << " (E) queue_delete_i_j (zero_reduction) after:  entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
+
+						if(syz_comp>0 && red_syz==0) {  // save file containing the new syzygy (if red_syz>0 this will be done later)
+						std::string syz_filename = base_filename+"temporary_files/intermediate_result_"+std::to_string(index_i)+"_"+std::to_string(index_j);
+							if(!std::rename(syz_filename.c_str(), (base_filename + "result/s"+std::to_string(n_syzygies+1)).c_str())) 	//just rename its file to the new syzygy
+								n_syzygies++;
+						}
+
+						#ifdef DEBUG_BBA
+						std::cout << runtime_start << ": remove_from_Q: removed element (" << index_i << "," << index_j << ") from Q(ueue) as it reduced to 0, size of Q: " << RESOLVE_INTERFACE_FUNCTION(queue_size)(Q) <<std::endl;
+						#endif
+						if (singular_options.is_element(PROT) && deleted) {
+							prot_str = prot_str + "-("+std::to_string(index_i)+","+std::to_string(index_j)+")";
+							if (Q_size>0 && Q_size%100==0) // || (Q_size<100 && Q_size%10==0))
+							{
+								prot_str = prot_str + "(" + std::to_string(Q_size) + ")";
+							}
+							int Q_lead_deg = RESOLVE_INTERFACE_FUNCTION(queue_lead_deg) (Q);
+							//if (Q_size>0 && lead_deg != Q.front_value().deg_lcm) {
+							if (Q_size>0 && lead_deg != Q_lead_deg) {
+								lead_deg = Q_lead_deg;
+								prot_str = prot_str + std::to_string(lead_deg);
+							}
+						}
+
+					}
+					#ifdef DEBUGFILE_BBA
+					if (!first)	debugfile << "\n";
+					#endif
+
+
 					// (C) remove from back of queue as long as possible
 					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (C) remove from back of queue as long as possible" << std::endl;
-					int Qcounter=0;
+					//QQ int Qcounter;
 					if(!initializing)
 					{
-						for (sPairQueue::const_iterator itQ = Q.begin(); itQ!=Q.end(); Qcounter++)
+						while(Q_size>0)
 						{
 							//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (0) init" << std::endl;
 							GpiList new_lead;
 							int old_r;
-							
-							int index_i = (itQ->first).first;
-							int index_j = (itQ->first).second;
-							std::map<std::pair<int,int>,GpiVariant>::const_iterator itNF = NF_map.find(itQ->first);
+							std::pair<std::pair<int,int>,std::pair<int,GpiList>> Qtop = RESOLVE_INTERFACE_FUNCTION(queue_top) (Q);
+							int index_i = Qtop.first.first;
+							int index_j = Qtop.first.second;
+							std::map<std::pair<int,int>,GpiVariant>::const_iterator itNF = NF_map.find(Qtop.first);
 							if (itNF == NF_map.end())
 							{
 								if (zero_reductions.find(std::make_pair(index_i,index_j)) != zero_reductions.end())
-					// CASE 1: (i,j) reduced to 0: have to remove it from Q (will be done later, together with all the other 0-reductions)
+					// CASE 1 (SHOULD NEVER OCCUR NOW!): (i,j) reduced to 0: have to remove it from Q (will be done later, together with all the other 0-reductions)
 								{
+									std::cout << "Encountered CASE 1: (i,j) reduced to 0 ------------------- THIS SHOULD NOT HAPPEN! ----------------------------------" << std::endl;
 									//QUEUE std::cout << " (0) CASE 1" << std::endl;
-									++itQ;
-									--Qcounter;
+									//QQ ++itQ;
+									//QQ --Qcounter;
 									continue;
 								}
 								else
 								{
-									if ((itQ->second).old_r==r)
+									if (Qtop.second.first==r)
 					// CASE 2: element has reduced to non-0, was paused in earlier instance of this transition, but the reduction result is valid as it was carried out with the current number of generators
 									{
 										//QUEUE std::cout << " (0) CASE 2" << std::endl;
-										old_r = (itQ->second).old_r;
-										new_lead = (itQ->second).new_lead;
+										old_r = Qtop.second.first;
+										new_lead = Qtop.second.second;
 									}
 									else 
 					// CASE 3: next element (i,j) in Q has not yet finished: break
@@ -879,10 +963,10 @@
 							}
 
 					// CASE 2 and 4: add new GB element (and remove (i,j) from Q)
-							bool i_cancelled  = (blacklist.find(index_i)                   !=blacklist.end());
-							bool j_cancelled  = (blacklist.find(index_j)                   !=blacklist.end());
-							bool ij_excepted  = (blacklist.find(GpiSet ({index_i,index_j}))!=blacklist.end());
-							bool ij_cancelled = (blacklist.find(GpiList({index_i,index_j}))!=blacklist.end());
+							bool i_cancelled  = (new_blacklist.find(index_i)                   !=new_blacklist.end());
+							bool j_cancelled  = (new_blacklist.find(index_j)                   !=new_blacklist.end());
+							bool ij_excepted  = (new_blacklist.find(GpiSet ({index_i,index_j}))!=new_blacklist.end());
+							bool ij_cancelled = (new_blacklist.find(GpiList({index_i,index_j}))!=new_blacklist.end());
 							if (index_i==index_j || !(((i_cancelled || j_cancelled) && !ij_excepted) || (i_cancelled && j_cancelled) || ij_cancelled)) // test if s-pair (i,j) was excluded via chain criterion or a cancelled GB element (only needed in CASE 4)
 							{
 								// (1) test if the new element could be reduced further (only needed in CASE 4)
@@ -903,7 +987,8 @@
 								if (abort) {break;}
 
 								#ifdef DEBUGFILE_BBA
-								debugfile << "r:"<<r<<"->"<<r+1<<": adding new element due to s-pair ("<< index_i<<","<<index_j<<"), old_r="<<old_r<<" with new lead ";
+								debugfile <<"("<< index_i<<","<<index_j<<") --> p["<<r+1<<"] = ";
+								//debugfile << "r:"<<r<<"->"<<r+1<<": adding new element due to s-pair ("<< index_i<<","<<index_j<<"), old_r="<<old_r<<" with new lead ";
 								//debugfile << "r:"<<r<<"->"<<r+1<<": adding new element due to s-pair ("<< index_i<<","<<index_j<<") (old_r="<<old_r<<") with new lead ";
 								//std::cout << " NEW ELEMENT DUE TO S-PAIR ("<<index_i<<","<<index_j<<") ---------------------------------------------------------------------------------------" << std::endl;
 								#endif
@@ -916,7 +1001,7 @@
 								{
 									std::vector<int> new_entry = list2vec(*Mi);
 									Mvec_new.emplace_back(new_entry);
-
+									/*
 									#ifdef DEBUGFILE_BBA
 									if (_first)	{debugfile << "( ";
 									for (int x : new_entry) {
@@ -925,6 +1010,7 @@
 									debugfile << ")\n"; _first=false;}
 									//debugfile << ") ";
 									#endif
+									*/
 								}
 								//debugfile << "]\n";
 
@@ -967,11 +1053,17 @@
 
 								//QUEUE std::cout << runtime_start << ": reading new generator from " << save_filename << ", red_tail=" << (singular_options.is_element(REDTAIL) ? "true" : "false") << std::endl;
 								if (singular_options.is_element(REDTAIL) && false)
-									RESOLVE_INTERFACE_FUNCTION(tail_reduce) (&generators, singular_options, save_filename, base_filename + "intermediate_files/f"+std::to_string(r)); // NF_spoly can't be reduced further, so just rename its file to the new generator
+									RESOLVE_INTERFACE_FUNCTION(tail_reduce) (&generators, singular_options, save_filename, base_filename + "intermediate_files/f"+std::to_string(r), ecarts, Q, index_i, index_j); // NF_spoly can't be reduced further, so just rename its file to the new generator
 								else 
-									std::rename(save_filename.c_str(), (base_filename + "intermediate_files/f"+std::to_string(r)).c_str()); // NF_spoly can't be reduced further, so just rename its file to the new generator
+									RESOLVE_INTERFACE_FUNCTION(save_new_gen) (&generators, save_filename, base_filename + "intermediate_files/f"+std::to_string(r), ecarts, Q, index_i, index_j, singular_options); // NF_spoly can't be reduced further, so just rename its file to the new generator
+									//std::rename(save_filename.c_str(), (base_filename + "intermediate_files/f"+std::to_string(r)).c_str()); // NF_spoly can't be reduced further, so just rename its file to the new generator
 								//QUEUE std::cout << runtime_start << ": done! " << std::endl;
-								
+								new_ecarts_GB.push_back(ecarts[r-1]);
+
+								#ifdef DEBUGFILE_BBA
+								debugfile << RESOLVE_INTERFACE_FUNCTION(poly_to_string) (generators[r-1], singular_options)<<"\n";
+								#endif
+
 								int r_is_syzygy = 0;
 								if (red_syz>0 && syz_comp>0 && Mvec_new[0].back()>syz_comp) {
 									syzygy_indices.insert(r); //mark indices that refer to syzygies
@@ -981,10 +1073,10 @@
 								
 								// (4) add to Q or exclude (PC/CC) new s-pairs involving the new element
 								//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (4) add to Q or exclude (PC/CC) new s-pairs involving the new element" << std::endl;
+								std::vector<bool> pairtest(r-1,false); // initialize a vector to keep track of which s-polynomials are 0 (before reducing!)
 								bool skip_syzygy_spairs = red_syz==1 && syz_comp>0;
 								std::vector<std::vector<int>> Mr = Mvec.back();
 								int i=1;
-								bool first=true;
 								if (skip_syzygy_spairs && r_is_syzygy)
 								{
 									for (std::vector<std::vector<std::vector<int> > >::iterator Mi=Mvec.begin(); i<r; ++Mi, i++)
@@ -995,14 +1087,18 @@
 											std::cout << "found syzygy with dividing lead ("<<r<<" divides "<<i<<")" << std::endl;
 											std::vector<int> lcm_i_r = lcm((*Mi)[0], Mr[0]);
 											//QUEUE std::cout << " (4) queue_insert (syz) before: entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
-											queue_insert(Q, i, r, (int) 0, *Mi, Mr, lcm_i_r, false);
+											if (RESOLVE_INTERFACE_FUNCTION(queue_insert) (Q, i, r, (int) 0, generators, ecarts, bba_options, singular_options, prot_str, false, pairtest))
 											nsyzpairs++;
 											//QUEUE std::cout << " (4) queue_insert (syz) after:  entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
 										}
 									}
+									#ifdef DEBUGFILE_BBA
+									if (!first) debugfile << "\n";
+									#endif
 								}
 								else
 								{
+									sPairQueue Q_new = RESOLVE_INTERFACE_FUNCTION(queue_init_empty) (syz_comp, bba_options, singular_options);
 									for (std::vector<std::vector<std::vector<int> > >::iterator Mi=Mvec.begin(); i<r; ++Mi, i++)
 									{
 										int i_is_syzygy = syzygy_indices.find(i)!=syzygy_indices.end() ? 1 : 0;
@@ -1015,7 +1111,7 @@
 										bool PC = false;
 										std::vector<int> lcm_i_r;
 
-										if (blacklist.find((GpiVariant) i) != blacklist.end())
+										if (new_blacklist.find((GpiVariant) i) != new_blacklist.end())
 										{
 											add_to_Q = false;
 										}
@@ -1029,6 +1125,9 @@
 												//FIX: std::ofstream ijFile(base_filename+"queue/degree_bound/"+std::to_string(i)+"_"+std::to_string(r)); ijFile.close();
 											}
 											int PC_res = test_PC((*Mi)[0],Mr[0],rank); // 1: PC positive,  2: different lead components,  0: else
+											if (PC_res==1 && singular_options.is_element(SUGARCRIT) && ecarts[i-1]!=0 && ecarts[r-1]!=0) {
+												PC_res = 0; // no longer apply product criterion due to SUGAR criterion (leads would not be coprime after homogenization!)
+											} 
 											if (PC_res!=0) // apply PC
 											{
 												add_to_Q = false;
@@ -1047,7 +1146,7 @@
 													// make NF_of_spoly construct the syzygy instead
 												}
 											}
-											else // apply CC
+											else if (bba_options.is_element(OLDCRIT))// apply CC
 											{
 												int k=1;
 												for (std::vector<std::vector<std::vector<int> > >::iterator Mk=Mvec.begin(); k<=r; ++Mk, k++)
@@ -1080,15 +1179,18 @@
 											}
 										}
 
-										if (divides_monom(Mr[0],(*Mi)[0]) &&  (blacklist.find((GpiVariant) i)==blacklist.end()))
+										if (divides_monom(Mr[0],(*Mi)[0]) &&  (new_blacklist.find((GpiVariant) i)==new_blacklist.end()))
 										{
-											// new found lead monomial divides i-th lead monomial ==> put i in blacklist
+											// new found lead monomial divides i-th lead monomial ==> put i in new_blacklist
 											// (and Set(i,r) as the (i,r)-th spoly has to be reduced, it is not eliminated through CC!)
 											new_blacklist.emplace(i);
 											new_blacklist.emplace(GpiSet({i,r}));
 											// remove (i,j) for all j from Q:
 											//QUEUE std::cout << " (4) queue_delete_i (cancelled_element) before: entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
-											queue_delete_i(Q, i, r, "cancelled_element", &nsyzpairs, i_is_syzygy);
+											#ifdef DEBUGFILE_BBA
+											debugfile << "\nDeleting index " << i << " from Q due to cancelled element";
+											#endif
+											Q_size = RESOLVE_INTERFACE_FUNCTION(queue_delete_i) (Q, i, r, "cancelled_element", nsyzpairs, i_is_syzygy);
 											//QUEUE std::cout << " (4) queue_delete_i (cancelled_element) after:  entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
 											cancelled_element_counter++;
 										}
@@ -1096,65 +1198,43 @@
 										if(add_to_Q)
 										{
 											//QUEUE std::cout << " (4) queue_insert (end) before: entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
-											queue_insert(Q, i, r, (int) 0, *Mi, Mr, lcm_i_r, PC);
-											if (i_is_syzygy)
+											if (bba_options.is_element(OLDCRIT))
+												add_to_Q = RESOLVE_INTERFACE_FUNCTION(queue_insert)              (Q_new, i, r, (int) 0, generators, ecarts, bba_options, singular_options, prot_str, PC, pairtest);
+											else 
+												add_to_Q = RESOLVE_INTERFACE_FUNCTION(queue_check_CC_and_insert) (Q_new, i, r, (int) 0, generators, ecarts, bba_options, singular_options, nsyzpairs, r_is_syzygy, prot_str, PC, pairtest, chaincrit_counter);
+											#ifdef DEBUGFILE_BBA
+											if (add_to_Q) {
+												debugfile << "\nB+("<<i<<","<<r<<")=";
+												RESOLVE_INTERFACE_FUNCTION(displayQ)(Q_new, debugfile, "Binsert");
+											}
+											else {
+												debugfile << "\nCC("<<i<<","<<r<<")";
+											}
+											#endif
+											if (r_is_syzygy && add_to_Q)
 												nsyzpairs++;
 											//QUEUE std::cout << " (4) queue_insert (end) after:  entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
 										}
 									}
 
-									// (5) remove old s-pairs due to chain condition
+									// (5) remove old s-pairs due to chain condition and finally merge into Q
 									//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (5) remove old s-pairs due to chain condition" << std::endl;
-									for (sPairQueue::iterator Qk=Q.begin(); Qk!=Q.end(); )
-									{
-										//int ii = boost::get<int>(get_list(*Qk).front());
-										//int jj = boost::get<int>(*std::next(get_list(*Qk).begin()));
-										int ii = (Qk->first).first;
-										int jj = (Qk->first).second;
-
-										if(ii=jj) // skip pairs (i,i) where both indices are the same as they represent the i-th input generator instead of an s-pair!
-										{
-											++Qk;
-										}
-										else
-										{
-											std::vector<int> lcm_i_j = lcm(Mvec[ii-1][0],Mvec[jj-1][0]);
-											
-											if(test_CC(lcm_i_j, Mvec[ii-1][0], Mvec[jj-1][0], Mvec[r-1][0]))
-											{         
-												std::vector<int> lcm_i_r = lcm(Mvec[ii-1][0], Mvec[r-1][0]);
-												std::vector<int> lcm_j_r = lcm(Mvec[jj-1][0], Mvec[r-1][0]);
-												if(!equal(lcm_i_r,lcm_i_j) && !equal(lcm_j_r,lcm_i_j))
-												{
-													#ifdef DEBUGFILE_BBA
-													if (first)  {
-														debugfile << "CC: removing indices ";
-														first = false;
-													}
-													#endif
-													new_blacklist.emplace(GpiList({ii,jj}));
-													Qk = Q.erase(Qk);
-													nsyzpairs -= (syzygy_indices.find(ii)!=syzygy_indices.end() ? 1 : 0);
-													//Qind.erase(std::make_pair(ii,jj));
-													chaincrit_counter++;
-													cancelled_s_pair_counter++;
-													//FIX: std::remove((base_filename+"queue/started/"+std::to_string(std::min(ii,jj))+"_"+std::to_string(std::max(ii,jj))).c_str());
-													//FIX: std::ofstream ijFile(base_filename+"queue/cancelled_s_pair/"+std::to_string(std::min(ii,jj))+"_"+std::to_string(std::max(ii,jj))); ijFile.close();
-													#ifdef DEBUGFILE_BBA
-													debugfile << "("<<ii<<","<<jj<<","<<(Qk->second).old_r<<") ";
-													#endif
-												}
-												else {++Qk;}
-											}
-											else {++Qk;}
-										}
+									if(bba_options.is_element(OLDCRIT)) {
+										RESOLVE_INTERFACE_FUNCTION(queue_delete_by_CC) (Q, r, Mvec, new_blacklist, nsyzpairs, r_is_syzygy, chaincrit_counter, cancelled_s_pair_counter
+											#ifdef DEBUGFILE_BBA
+											, debugfile
+											#endif
+										);
+										Q_size = RESOLVE_INTERFACE_FUNCTION(queue_merge) (Q, Q_new);
 									}
+									else {
+										Q_size = RESOLVE_INTERFACE_FUNCTION(queue_delete_by_CC_and_merge) (Q, Q_new, r, generators, ecarts, new_blacklist, nsyzpairs, r_is_syzygy, singular_options, bba_options, chaincrit_counter, cancelled_s_pair_counter, pairtest
+											#ifdef DEBUGFILE_BBA
+											, debugfile
+											#endif
+										);
+									} 
 								}
-
-
-								#ifdef DEBUGFILE_BBA
-								if (!first) debugfile << "\n";
-								#endif
 							}
 
 
@@ -1163,7 +1243,10 @@
 							remove_from_running.insert(GpiList({index_i,index_j}));
 							//QUEUE std::cout << " (6) 1" << std::endl;
 							//QUEUE std::cout << " (6) 2 queue_delete_i_j (new_element) before: entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
-							itQ = queue_delete_i_j(Q, index_i, index_j, "new_element", &nsyzpairs, syzygy_indices.find(index_i)!=syzygy_indices.end() ? 1 : 0);
+							
+							//QQ itQ = 
+							Q_size = RESOLVE_INTERFACE_FUNCTION(queue_delete_i_j) (Q, index_i, index_j, "new_element", nsyzpairs, syzygy_indices.find(index_i)!=syzygy_indices.end() ? 1 : 0, NULL);
+							
 							//QUEUE std::cout << " (6) 2 queue_delete_i_j (new_element) after:  entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
 							//QUEUE std::cout << "     itQ==Q.end()" << (itQ==Q.end() ? "true" : "false") << std::endl;
 							//QUEUE std::cout << " (6) 3" << std::endl;
@@ -1173,13 +1256,14 @@
 								//QUEUE std::cout << " (6) 5  entries:" << Q_size1 << std::endl;
 								//QUEUE std::size_t Q_size2 = Q.references_size();
 								//QUEUE std::cout << " (6) 6  entries:" << Q_size1 << ", references:" << Q_size2 << std::endl;
-								std::size_t Q_size = Q.size();
+								Q_size = RESOLVE_INTERFACE_FUNCTION(queue_size) (Q);
 								//QUEUE std::cout << " (6) 7  Q_size=" << Q_size << std::endl;
-								prot_str = prot_str + "s(" + std::to_string(Q_size) + ")";
+								prot_str = prot_str + "s("+std::to_string(index_i)+","+std::to_string(index_j)+")(" + std::to_string(Q_size) + ")";
 								//QUEUE std::cout << " (6) 8" << std::endl;
-								if (Q_size>0 && lead_deg != Q.front_value().deg_lcm) {
+								int Q_lead_deg = RESOLVE_INTERFACE_FUNCTION(queue_lead_deg) (Q);
+								if (Q_size>0 && lead_deg != Q_lead_deg) {
 									//QUEUE std::cout << " (6) 9" << std::endl;
-									lead_deg = Q.front_value().deg_lcm;
+									lead_deg = Q_lead_deg;
 									//QUEUE std::cout << " (6) 10" << std::endl;
 									prot_str = prot_str + std::to_string(lead_deg);
 									//QUEUE std::cout << " (6) 11" << std::endl;
@@ -1188,18 +1272,18 @@
 							//QUEUE std::cout << " (6) 12" << std::endl;
 
 							#ifdef DEBUG_BBA
-							std::cout << runtime_start << ": increment: set size of Q(ueue) to " << Q.size() <<std::endl;
+							std::cout << runtime_start << ": increment: set size of Q(ueue) to " << Q_size <<std::endl;
 							#endif
 						}
 					}
 					#ifdef DEBUG_BBA
-					std::cout << "added "<<Qcounter<<" elements from the back of the Q(ueue)" << std::endl;
+					//QQ std::cout << "added "<<Qcounter<<" elements from the back of the Q(ueue)" << std::endl;
 					#endif
 
 
 					// (D) update old_r (i.e. mark as "paused") in the Queue for other non-0-reductions (to be started again later via start_jobs):
 					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (D) update old_r in the Queue for other non-0-reductions" << std::endl;
-					bool first=true;
+					first=true;
 					for (std::map<std::pair<int,int>,GpiVariant>::const_iterator itNF=NF_map.begin(); itNF!=NF_map.end(); ++itNF)
 					{
 						int index_i = itNF->first.first;
@@ -1212,12 +1296,13 @@
 								debugfile << "pausing s-pairs: ";
 								first = false;
 							}
-							debugfile <<"("<<index_i<<","<<index_j<<","<<boost::get<int>(peek("old_r",itNF->second)->get())<<") ";
+							debugfile <<"("<<index_i<<","<<index_j<<") ";
+							//debugfile <<"("<<index_i<<","<<index_j<<","<<boost::get<int>(peek("old_r",itNF->second)->get())<<") ";
 							#endif
 
 							remove_from_running.insert(ij_list);
 							//QUEUE std::cout << " (D) queue_mark_paused_i_j before: entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
-							queue_mark_paused_i_j(Q, index_i, index_j, itNF->second);
+							RESOLVE_INTERFACE_FUNCTION(queue_mark_paused_i_j) (Q, index_i, index_j, itNF->second);
 							//QUEUE std::cout << " (D) queue_mark_paused_i_j after:  entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
 
 						}
@@ -1226,88 +1311,45 @@
 					if (!first)	debugfile << "\n";
 					#endif
 
-
-					// (E) remove 0-reductions from the queue
-					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (E) remove 0-reductions from the queue" << std::endl;
-					first=true;
-					for (std::set<std::pair<int,int> >::const_iterator itNF0=zero_reductions.begin(); itNF0!=zero_reductions.end(); ++itNF0)
-					{
-						#ifdef DEBUGFILE_BBA
-						if (first) {
-							debugfile << "reduced to 0: ";
-							first = false;
-						}
-						#endif
-						int index_i = itNF0->first;
-						int index_j = itNF0->second;
-						remove_from_running.insert(GpiList({index_i,index_j}));
-						//QUEUE std::cout << " (E) queue_delete_i_j (zero_reduction) before: entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
-						bool deleted;
-						queue_delete_i_j(Q, index_i, index_j, "zero_reduction", &nsyzpairs, syzygy_indices.find(index_i)!=syzygy_indices.end() ? 1 : 0, &deleted);
-						//QUEUE std::cout << " (E) queue_delete_i_j (zero_reduction) after:  entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
-
-						if(syz_comp>0 && red_syz==0) {  // save file containing the new syzygy (if red_syz>0 this will be done later)
-						std::string syz_filename = base_filename+"temporary_files/intermediate_result_"+std::to_string(index_i)+"_"+std::to_string(index_j);
-							if(!std::rename(syz_filename.c_str(), (base_filename + "result/s"+std::to_string(n_syzygies+1)).c_str())) 	//just rename its file to the new syzygy
-								n_syzygies++;
-						}
-
-						#ifdef DEBUG_BBA
-						std::cout << runtime_start << ": remove_from_Q: removed element (" << index_i << "," << index_j << ") from Q(ueue) as it reduced to 0, size of Q: " << Q.size() <<std::endl;
-						#endif
-						if (singular_options.is_element(PROT) && deleted) {
-							prot_str = prot_str + "-";
-							int Q_size = Q.size();
-							if (Q_size>0 && Q_size%100==0) // || (Q_size<100 && Q_size%10==0))
-							{
-								prot_str = prot_str + "(" + std::to_string(Q_size) + ")";
-							}
-							if (Q_size>0 && lead_deg != Q.front_value().deg_lcm) {
-								lead_deg = Q.front_value().deg_lcm;
-								prot_str = prot_str + std::to_string(lead_deg);
-							}
-						}
-
-					}
-					#ifdef DEBUGFILE_BBA
-					if (!first)	debugfile << "\n";
-					#endif
+					// (E) MOVED!
 
 					// (F) update LOG.txt:
 					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (F) update LOG.txt" << std::endl;
+					Q_size = RESOLVE_INTERFACE_FUNCTION(queue_size) (Q);
 					std::ofstream logFile(base_filename+"LOG.txt");
 					logFile << "Gröbner Basis:\n";
 					logFile << " GB: " << r-syzygy_indices.size() << "\n";
 					logFile << "syz: " <<   syzygy_indices.size() << "\n";
 					logFile << "Queue of s-pairs:\n";
-					logFile << " GB: " << Q.size()-nsyzpairs << "\n";
+					logFile << " GB: " << Q_size-nsyzpairs << "\n";
 					logFile << "syz: " <<   		nsyzpairs;
 					logFile.close();
-
+					
+					//std::cout << "Q_size: " << Q_size << std::endl;
 					if (singular_options.is_element(PROT)) {
 						//std::cout << prot_str << std::endl;
 						std::ofstream prot_file(base_filename+"prot.txt", std::ios::app);
 						prot_file << prot_str;
 						prot_file.close();
 					}
-
-
-					// (G) termination condition + update of the r and blacklist places
-					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (G) termination condition + update of the r and blacklist places" << std::endl;
-					//if (new_blacklist.size()>blacklist.size()) std::cout << "blacklist size: " << blacklist.size() << ", new_blacklist size: " << new_blacklist.size() << std::endl;
-					if(Q.size()>0)
+					
+					// (G) termination condition + update of the r and new_blacklist places
+					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (G) termination condition + update of the r and new_blacklist places" << std::endl;
+					//if (new_blacklist.size()>new_blacklist.size()) std::cout << "new_blacklist size: " << new_blacklist.size() << ", new_blacklist size: " << new_blacklist.size() << std::endl;
+					if(Q_size>0)
 					{
-						if (r>r_in || new_blacklist.size()>0)
+						if (r>r_in || new_blacklist.size()>blacklist.size())
 						{
 							GpiVariant new_values;
 							poke("first" , new_values, r);
-							poke("second", new_values, new_blacklist);
+							poke("second", new_values, new_ecarts_GB);
+							poke("third" , new_values, new_blacklist);
 							update_r.push_back(new_values);
 						}
 						else {
 							enable_update_Q_2_out.push_back(CONTROL_TOKEN); // skip update_r transition and directly enable update_Q_2, as r has not increased and no new elements have been blacklisted
 						}
-
+						
 					}
 					else // queue empty ==> terminate Buchberger algorithm
 					{
@@ -1326,16 +1368,25 @@
 					}
 					debugfile << "\n";
 					#endif
-					//for(sPairQueue::iterator entry=Q.begin(); entry!=Q.hend(); ++entry)
-					first=true;
-					int insert_counter=0;
-
+					//for(sPairQueue_class::iterator entry=Q.begin(); entry!=Q.hend(); ++entry)
+					
 					long batch_size = static_cast<long>(std::llround(static_cast<double>(target_time)/current_time.avg));
 					batch_size = std::min(batch_size, max_batch_size);
 					batch_size = std::max(batch_size, 1L);
 					long head_size = batch_size * nworkers * head_size_factor;
 					//std::cout << "\nBUILDING JOB QUEUE" << std::endl;
-					for(sPairQueue::iterator entry=Q.begin(); insert_counter<head_size &&  entry!=Q.end(); ++entry)
+					
+					RESOLVE_INTERFACE_FUNCTION(queue_get_job_list) (Q, head_size, r, syzygy_indices, update_job_queue
+#ifdef DEBUGFILE_BBA
+						, debugfile
+#endif
+						);
+
+					//QQ START OF queue_get_job_list
+					/*
+					bool first=true;
+					int insert_counter=0;
+					for (sPairQueue_class::iterator entry=Q.begin(); insert_counter<head_size &&  entry!=Q.end(); ++entry)
 					{
 						#ifdef DEBUGFILE_BBA
 						if (first) {
@@ -1361,10 +1412,16 @@
 					}
 					#ifdef DEBUGFILE_BBA
 					if (!first)	debugfile << "\n";
+					#endif
+					*/
+					//QQ END OF queue_get_job_list
 
+
+
+					#ifdef DEBUGFILE_BBA
 					// current Queue:
 					debugfile << "\n";
-					displayQ(Q, debugfile);
+					RESOLVE_INTERFACE_FUNCTION(displayQ) (Q, debugfile, "Q");
 					debugfile << "\n\n";
 					debugfile.close();
 					#endif
@@ -1383,6 +1440,11 @@
 						runtime["TRANSITION "+singular_function_name+" TOTAL"] = GpiList({runtime_start, runtime_stop, runtime_stop-runtime_start, 1L});
 					}
 
+					// (J) delete Q if done
+					if (Q_size==0) {
+						RESOLVE_INTERFACE_FUNCTION(queue_delete) (Q);
+					}
+
 					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": STOP " << std::endl;
 					//std::cout << "EXITING " << singular_function_name << std::endl;
 					]]></code>
@@ -1394,12 +1456,14 @@
 			<connect-read port="installdir" place="place_installdir"/>
 			<connect-read port="degBounds" place="place_degBounds"/>
 			<connect-read port="r_in" place="place_r"/>
+			<connect-read port="ecarts_GB_in" place="place_ecarts_GB"/>
 			<connect-read port="blacklist" place="place_blacklist"/>
 			<connect-read port="target_time" place="place_target_time"/>
 			<connect-read port="current_time" place="place_current_time"/>
 			<connect-read port="max_batch_size" place="place_max_batch_size"/>
 			<connect-read port="head_size_factor" place="place_head_size_factor"/>
 			<connect-read port="singular_options" place="place_singular_options"/>
+			<connect-read port="bba_options" place="place_bba_options"/>
 			<connect-read port="syz_comp" place="place_syz_comp"/>
 			<connect-read port="red_syz" place="place_red_syz"/>
 			<connect-read port="rank" place="place_rank"/>
@@ -1537,13 +1601,17 @@
 								int i	   = boost::get<int>(*it); ++it;
 								int j      = boost::get<int>(*it); ++it;
 								int old_r  = boost::get<int>(*it); ++it;
-								int syzygy = boost::get<int>(*it);
+								int syzygy = boost::get<int>(*it); ++it;
+								int ecart  = boost::get<int>(*it); ++it;
+								int deg_l_spoly = boost::get<int>(*it);
 
 								GpiVariant si;
 								poke("i"     , si, i);
 								poke("j"     , si, j);
 								poke("old_r" , si, old_r);
 								poke("syzygy", si, syzygy);
+								poke("ecart" , si, ecart);
+								poke("deg_l_spoly" , si, deg_l_spoly);
 								batch.push_back(si);
 
 								#ifdef DEBUG_BBA
@@ -1587,35 +1655,39 @@
 
 		<transition name="update_r" priority="1">
 			<defun>
-				<!--require key="misc" mandatory="true"/-->
-				<in name="update_r_bl" type="pair__int__set"/>
+				<require key="misc3" mandatory="true"/>
+				<in name="update_r_bl" type="tuple__int__list__set"/>
 				<inout name="r" type="int"/>
+				<inout name="ecarts_GB" type="list"/>
 				<inout name="blacklist" type="set"/>
 				<out name="enable_update_Q_2" type="control"/>
-				<expression>
+				<!--expression>
 					${r}         := ${update_r_bl.first};
-					${blacklist} := ${update_r_bl.second};
+					${ecarts_GB} := ${update_r_bl.second};
+					${blacklist} := ${update_r_bl.third};
 					${enable_update_Q_2} := [];
-				</expression>
-				<!--module name="singular_buchberger"
+				</expression-->
+				<module name="singular_buchberger"
 								require_function_unloads_without_rest="false"
-								function="update_r(update_r_bl, r, blacklist, enable_update_Q_2)">
+								function="update_r(update_r_bl, r, ecarts_GB, blacklist, enable_update_Q_2)">
 					<cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
 					<cinclude href="chrono"/>
 					<code><![CDATA[
 
-						r     = update_r_bl.first;
-						blacklist = update_r_bl.second;
+						r         = update_r_bl.first;
+						ecarts_GB = update_r_bl.second;
+						blacklist = update_r_bl.third;
 						//blacklist.insert(update_r_bl.second.begin(), update_r_bl.second.end());
 						enable_update_Q_2 = CONTROL_TOKEN;
 
 					]]></code>
-				</module-->
+				</module>
 			</defun>
 			<connect-in port="update_r_bl" place="place_update_r"/>
 			<connect-inout port="r" place="place_r"/>
+			<connect-inout port="ecarts_GB" place="place_ecarts_GB"/>
 			<connect-inout port="blacklist" place="place_blacklist"/>
 			<connect-out port="enable_update_Q_2" place="place_enable_update_Q_2"/>
 		</transition>
@@ -1624,12 +1696,30 @@
 
 		<transition name="collect_NF"> <!-- temporary, will be replaced by an in-many connection -->
 			<defun>
-				<!--require key="collect_NF" mandatory="true"/-->
+				<require key="misc" mandatory="true"/>
 				<in name="NF" type="reduction_result"/>
 				<inout name="NF_list" type="list"/>
-				<expression>
+				<!--expression>
 					${NF_list} := stack_push(${NF_list}, ${NF})
-				</expression>
+				</expression-->
+				<module name="singular_buchberger"
+								require_function_unloads_without_rest="false"
+								function="collect_NF(NF, NF_list)">
+					<cinclude href="interface/buchberger_interface.hpp"/>
+					<cinclude href="gspc/util/dynamic_linking.hpp"/>
+					<cinclude href="boost/variant.hpp"/>
+					<cinclude href="chrono"/>
+					<code><![CDATA[
+						//std::cout << "ENTERING collect_NF" << std::endl;
+						GpiVariant dummy;
+						poke("i", dummy, NF.i);
+						poke("j", dummy, NF.j);
+						poke("old_r", dummy, NF.old_r);
+						poke("lead_data", dummy, NF.lead_data);
+						NF_list.push_back(dummy);
+						//std::cout << "EXITING collect_NF" << std::endl;
+					]]></code>
+				</module>
 			</defun>
 			<connect-in port="NF" place="place_NF"/>
 			<connect-inout port="NF_list" place="place_NF_list"/>
@@ -1639,16 +1729,16 @@
 
 		<transition name="get_NF_list"> <!-- temporary, will be replaced by an in-many connection -->
 			<defun>
-				<!--require key="get_NF_list" mandatory="true"/-->
+				<require key="misc2" mandatory="true"/>
 				<in name="enable_get_NF_list" type="control"/>
 				<in name="nT_NF" type="unsigned long"/>
 				<inout name="NF_list" type="list"/>
 				<out name="NF_list_input" type="list"/>
-				<expression>
+				<!--expression>
 					${NF_list_input} := ${NF_list};
 					${NF_list} := List ();
-				</expression>
-				<!--module name="singular_buchberger"
+				</expression-->
+				<module name="singular_buchberger"
 								require_function_unloads_without_rest="false"
 								function="get_NF_list(NF_list, NF_list_input)">
 					<cinclude href="interface/buchberger_interface.hpp"/>
@@ -1661,11 +1751,12 @@
 						NF_list = GpiList({});
 						//std::cout << "EXITING get_NF_list" << std::endl;
 					]]></code>
-				</module-->
+				</module>
 			</defun>
 			<condition>
 				(stack_size(${NF_list}) :gt: 0UL) :and: (${nT_NF} :eq: 0UL)
 			</condition>
+			<!-- (stack_size(${NF_list}) :gt: 0UL) :and: (${nT_NF} :eq: 0UL) -->
 			<connect-in port="enable_get_NF_list" place="place_enable_get_NF_list"/>
 			<connect-number-of-tokens port="nT_NF" place="place_NF"/>
 			<connect-inout port="NF_list" place="place_NF_list"/>
@@ -1674,11 +1765,11 @@
 
 
 
-		<transition name="average_NF_runtime">
+		<!--transition name="average_NF_runtime">
 			<defun>
 				<in name="mv_avg_base" type="double"/>
 				<in name="NF_runtime" type="timing"/>
-				<inout name="current_time" type="moving_avg"/>
+				<inout name="current_time" type="moving_avg"/-->
 				<!-->
 				${new_start} := max( ${current_time.start} , ${NF_runtime.start} );
 				${factor} := pow( ${mv_avg_base} , tolong( ${current_time.start} - ${new_start} ) );
@@ -1688,14 +1779,14 @@
 				${current_time.start} := ${new_start};
 				${current_time.avg} := div( ${current_time.total} , ${current_time.count} );
 				<-->
-				<expression>
+				<!--expression>
 					${current_time.avg} := ( 0.95 * ${current_time.avg} ) + ( 0.05 *( ${NF_runtime.stop} - ${NF_runtime.start} ) );
 				</expression>
 			</defun>
 			<connect-read port="mv_avg_base" place="place_mv_avg_base"/>
 			<connect-in port="NF_runtime" place="place_NF_runtime"/>
 			<connect-inout port="current_time" place="place_current_time"/>
-		</transition>
+		</transition-->
 
 
 
@@ -1824,7 +1915,7 @@
 						out_many   = {};
 						bool delete_files = true;
 						bool silent = true;
-						RESOLVE_INTERFACE_FUNCTION(singular_buchberger_compute) (library_name, singular_function_name, base_filename+"intermediate_files/", args_read, args_in, args_inout, out, out_many, delete_files, silent);
+						RESOLVE_INTERFACE_FUNCTION(singular_buchberger_compute) (library_name, singular_function_name, base_filename+"intermediate_files/", args_read, args_in, args_inout, out, out_many, singular_options, delete_files, silent);
 						//std::cout << "after:  " << bigint_test << std::endl;
 
 						#ifdef DEBUG_BBA
@@ -1887,11 +1978,12 @@
 				<in name="red_syz" type="long"/>
 				<in name="measure_timings" type="long"/>
 				<in name="generator_indices" type="list"/>
+				<in name="bba_options" type="bitset"/>
 				<in name="needed_indices" type="needed_index"/>
 				<out name="runtime" type="map"/>
 				<module name="singular_buchberger"
 								require_function_unloads_without_rest="false"
-								function="function_reduce_GB(runtime, base_filename, singular_options, syz_comp, red_syz, generator_indices, needed_indices, measure_timings)">
+								function="function_reduce_GB(runtime, base_filename, singular_options, syz_comp, red_syz, generator_indices, bba_options, needed_indices, measure_timings)">
 					<cinclude href="interface/buchberger_interface.hpp"/>
 					<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -1905,7 +1997,7 @@
 						int ngens = generator_indices.size();
 						std::vector<int> generator_indices_vec = list2vec_long(generator_indices);
 
-						static std::list<poly> generators;
+						static std::vector<poly> generators;
 						if (singular_options.is_element(REDSB)) // if no reduced GB os required, we don't need the generators
 						{
 							double read_poly_start = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
@@ -1913,7 +2005,7 @@
 							// add generators to a static variable, so each element will be read in only once per worker
 							for (int k=generators.size()+1; k<=ngens; k++)
 							{
-								generators.emplace_back(RESOLVE_INTERFACE_FUNCTION(read_generator) (base_filename, generator_indices_vec[k-1]));
+								generators.emplace_back(RESOLVE_INTERFACE_FUNCTION(read_generator) (base_filename, generator_indices_vec[k-1], singular_options));
 							}
 
 							double read_poly_stop = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
@@ -1926,7 +2018,7 @@
 						//std::cout << runtime_start << ": reduce_GB: processing " << current_index+1 << "-th element of the Gröbner basis" << std::endl;
 						#endif
 						std::string singular_function_name = "reduce_GB";
-						RESOLVE_INTERFACE_FUNCTION(singular_buchberger_reduce_GB) (base_filename, generators, needed_indices.generator, needed_indices.generator_index, needed_indices.save_index, needed_indices.is_syzygy, ngens, syz_comp, red_syz, singular_options, measure_timings, &runtime);
+						RESOLVE_INTERFACE_FUNCTION(singular_buchberger_reduce_GB) (base_filename, generators, needed_indices.generator, needed_indices.generator_index, needed_indices.save_index, needed_indices.is_syzygy, ngens, syz_comp, red_syz, singular_options, bba_options, measure_timings, &runtime);
 
 						if (singular_options.is_element(PROT) && singular_options.is_element(REDSB)) {
 							std::ofstream prot_file(base_filename + "prot.txt", std::ios::app | std::ios::binary);
@@ -1949,6 +2041,7 @@
 			<connect-read port="red_syz" place="place_red_syz"/>
 			<connect-read port="measure_timings" place="place_measure_timings"/>
 			<connect-read port="generator_indices" place="place_generator_indices"/>
+			<connect-read port="bba_options" place="place_bba_options"/>
 			<connect-in port="needed_indices" place="place_needed_indices"/>
 			<connect-out port="runtime" place="place_runtime"/>
 		</transition>

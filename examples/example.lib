@@ -659,9 +659,11 @@ option();
 //ideal I = katsura(11);
 
 
-ring rQUAD = 0,(x1,x2,x3,x4,x5,x6,x7,x8),dp;
+ring rQUAD = prime(1000000),(x1,x2,x3,x4,x5,x6,x7,x8),dp;
+//ring rQUAD = 0,(x1,x2,x3,x4,x5,x6,x7,x8),dp;
 system("--random", 42);
 ideal I = randomid(maxideal(2),6);
+I = cyclic(7);
 //ideal I = randomidBigint(maxideal(2),6,bigint(10)^10);
 
 
@@ -697,12 +699,40 @@ print("saving Hankel minors example");
 save_ideal_for_oscar(I,"/scratch/wittmann/Singular_GPI_Space_buchberger/test_I");
 */
 
-option(redSB); option(redTail); option(prot); //option(noreturnSB);
 
+/* Zariski Example:
+ring r=0,(x,y,z,w),ds;
+option(prot);
+int a=42;
+int b=72;
+poly A=y*z+(x-w-w^8)*(x-w-2*w^8)*(x-w^2);
+poly B=y*z+(x+w)*(x+w-w^2)-(x+w)^2;
+
+poly F4=B*(x-B^2)*(x-2*B^2)+w*(y^a+z^b);
+poly F5=x*A*(A-x^2)+w*(y^a+z^b);
+poly f=F5;
+ideal J= jacob(f);
+
+// Modular upper bound
+ring rp=32003,(x,y,z,w),ds;
+option(prot);
+ideal Jp= imap(r,J);
+
+ring rph=32003,(t, x,y,z,w),(dp(1),dp);
+ideal Jph= homog(imap(rp,Jp),t);
+option(prot);
+
+//use this for PBBA:
+ideal I = Jph;
+*/
+
+
+
+option(redSB); option(redTail); option(prot); //option(noreturnSB);
 
 int nodes=1;
 //list cores_per_node = 48,32,16,8,4,2,1;
-list cores_per_node = 12;
+list cores_per_node = 24;
 
 //testParallelBB(G_intersect, cores_per_node[1], cores_per_node[1]*nodes, 2, "testideal_"+string(cores_per_node[1]*nodes)+"_CORES", list(list(degBound,nvars(basering))), 100, 10, 150, nrows(M1), 0); // last 5 arguments: target_time, max_batch_size, head_size_factor, syz_comp, red_syz//!!
 gc.procspernode=cores_per_node[1]; 
@@ -729,3 +759,19 @@ for(int ind=2; ind<=size(cores_per_node); ind++)
 
 
 //option(prot); int T = rtimer; def INT = std(m); T=rtimer-T; printf("%s ms%n",T,0); write("ssi:w BIG_EXAMPLE_FlatDP_intersection_SINGULAR.ssi", list(INT,T));
+
+
+
+LIB "debug.lib";
+def F = readF(98); def P = readP(-1); def LF=leadmonoms(F); def LP= leadmonoms(P);
+for(int i=1; i<=99; i++) {printf("%s:  %s degP:%s degF:%s     diff:%s",i,P[i]==F[i], deg(P[i]), deg(F[i]), deg(F[i])-deg(P[i]));}
+proc lspoly(def I, int i, int j)  
+{ 
+    return (leadmonom(spoly(I[i], I[j])));
+}
+
+proc lcmL(def I, int i, int j)  
+{
+    return (lcm(leadmonom(I[i]), leadmonom(I[j])));
+}
+

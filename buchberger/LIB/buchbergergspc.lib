@@ -211,7 +211,7 @@ RETURN: internal token output of the GPI-Space Buchberger workflow
     }
 
     //Parse worker topology
-    driver_opts = driver_opts + " --topology " + "'compute:" + string(gc.procspernode) + " update_Q:1x1 update_job_queue:1x1 start_jobs:1x1 misc:1x1'";
+    driver_opts = driver_opts + " --topology " + "'compute:" + string(gc.procspernode) + " update_Q:1x1 update_job_queue:1x1 start_jobs:1x1 misc:1x1 misc2:1x1 misc3:1x1'";
 
     //Parse nodefile
     if (gc.nodefile[1] != "/") {gc.nodefile = installdir + gc.nodefile;}
@@ -752,4 +752,20 @@ RETURN: compares parallel result against std(I), exports G, and optionally write
   if (size(#)>0) {write("ssi:w "+gc.tmpdir+"/STD_RESULT_"+#[1]+"_"+string(gc.procspernode)+"_procsPerNode_"+string(bc.nworkers)+"_NFworkers_SINGULAR_std.ssi",list(G, comp(G, GB)));}
 
   return(G,GB,L,S,indices,runtimes);
+}
+
+proc readF(int n)
+{
+  def f1 = read("ssi:r tempdir/intermediate_files/f1");
+  if(typeof(f1)=="poly") {
+    poly f; ideal F = f1;
+  }
+  else {
+    vector f; module F = f1;
+  }
+  for(int i=2; i<=n; i++) {
+    f = read("ssi:r tempdir/intermediate_files/f"+string(i));
+    F[i] = f;
+  }
+  return(F);
 }

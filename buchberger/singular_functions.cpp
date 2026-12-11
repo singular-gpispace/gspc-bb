@@ -110,6 +110,7 @@ void writePolySSI(poly P, std::string out_filename)
 poly readPolySSI(std::string filename, BOOLEAN delete_file)
 {
   si_link f  = ssi_open_for_read (filename);
+  //std::cout << "Reading polynomial from SSI file: " << filename << std::endl;
   leftv data = ssiRead1(f);
   if (data->rtyp != POLY_CMD && data->rtyp != VECTOR_CMD)
   {
@@ -484,18 +485,38 @@ leftv ScopedLeftv::leftV() const
 }
 
 
-void init_singular (std::string const& library_path)
+void init_singular (std::string const& library_path, gspc::pnet::type::bitsetofint::type const& singular_options)
  {
    if (currPack == NULL) // use this to check if this instance has already been
-                         // initializied
+   // initializied
    {
      mp_set_memory_functions (omMallocFunc, omReallocSizeFunc, omFreeSizeFunc);
      siInit (const_cast<char*> (library_path.c_str()));
      currentVoice = feInitStdin (NULL);
      errorreported = 0;
      myynest = 1;
+     std::cout << "Initializing Singular.\n" << showOption() << std::endl;
+     set_global_singular_options(singular_options, &si_opt_1, &si_opt_2);
+     std::cout << "Initialized Singular with library path: " << library_path << std::endl;
+     std::cout << showOption() << std::endl;
    }
+   //std::cout << "Singular initialized successfully.\noptions:\n" << showOption() << std::endl;
  }
+
+void set_global_singular_options(gspc::pnet::type::bitsetofint::type const& singular_options, unsigned int* opt_1, unsigned int* opt_2)
+{
+  unsigned int value_1 = 0;
+  unsigned int value_2 = 0;
+  singular_options.list([&](unsigned long const& bit)
+  {
+    if (bit < 32)
+      value_1 |= 1U << bit;
+    else if (bit < 64)
+      value_2 |= 1U << (bit - 32);
+  });
+  *opt_1 = value_1;
+  *opt_2 = value_2;
+}
 
 template<typename R> std::vector<std::pair<int, R>> proc (idhdl h, ScopedLeftv const& arg)
 {

@@ -183,6 +183,8 @@ ssh-copy-id -f -i "${HOME}/.ssh/id_rsa" "${HOSTNAME}"
 
 ## compile gspc_buchberger
 
+No Singular source patch is needed. The Buchberger module builds its own
+`kNFWithReducer` wrapper against the installed Singular headers and libraries.
 
 Define an install directory.
 ```bash

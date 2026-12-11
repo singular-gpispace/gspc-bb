@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <gspc/we/type/bitsetofint.hpp>
 
 #include <Singular/libsingular.h>
 #include <Singular/links/ssiLink.h> // for ssiInfo etc.
@@ -69,7 +70,8 @@ BOOLEAN jjRINGLIST(leftv res, leftv v);
 
 int get_struct_cmd();
 
-void init_singular (std::string const&);
+void set_global_singular_options(gspc::pnet::type::bitsetofint::type const& singular_options, unsigned int* opt_1, unsigned int* opt_2);
+void init_singular (std::string const& library_path, gspc::pnet::type::bitsetofint::type const& singular_options);
 void call_singular ( std::string const&);
 void call_singular_and_discard (std::string const&);
 std::string filename_generator (std::string);

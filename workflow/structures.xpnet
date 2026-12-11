@@ -5,6 +5,8 @@
     <field name="j"      type="int"/>
     <field name="old_r"  type="int"/>
     <field name="syzygy" type="int"/>
+    <field name="ecart"  type="int"/>
+    <field name="deg_l_spoly"  type="int"/>
 	</struct>
 
   <struct name="needed_index">
@@ -38,9 +40,10 @@
     <field name="start" type="double"/>
   </struct>
 
-  <struct name="pair__int__set">
+  <struct name="tuple__int__list__set">
     <field name="first"  type="int"/>
-    <field name="second" type="set"/>
+    <field name="second" type="list"/>
+    <field name="third"  type="set"/>
   </struct>
 
 </structs>
