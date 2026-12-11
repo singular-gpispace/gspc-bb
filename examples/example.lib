@@ -762,6 +762,7 @@ for(int ind=2; ind<=size(cores_per_node); ind++)
 
 
 
+/*
 LIB "debug.lib";
 def F = readF(98); def P = readP(-1); def LF=leadmonoms(F); def LP= leadmonoms(P);
 for(int i=1; i<=99; i++) {printf("%s:  %s degP:%s degF:%s     diff:%s",i,P[i]==F[i], deg(P[i]), deg(F[i]), deg(F[i])-deg(P[i]));}
@@ -775,3 +776,4 @@ proc lcmL(def I, int i, int j)
     return (lcm(leadmonom(I[i]), leadmonom(I[j])));
 }
 
+*/
