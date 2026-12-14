@@ -318,6 +318,7 @@ RETURN: detailed result (GB/lift/syzygies, stats and runtime data) for debugging
         if(typeof(g1)=="poly") {ideal  GB,F;}
         else                   {module GB,F;}
         GB[1] = g1;
+        int i;
         for(i=2; i<=r; i++) {
         GB[i] = read("ssi:r "+DIR+"result/g"+string(i));
         }
@@ -375,6 +376,7 @@ RETURN: Buchberger result (GB, and optionally lift/syzygies depending on config)
         if(typeof(g1)=="poly") {ideal  GB,F;}
         else                   {module GB,F;}
         GB[1] = g1;
+        int i;
         for(i=2; i<=r; i++) {
         GB[i] = read("ssi:r "+DIR+"result/g"+string(i));
         }

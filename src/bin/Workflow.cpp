@@ -115,7 +115,7 @@ namespace buchberger_module
     lists times_sum_total  = (lists) (runtimes_list->m[1].data);
 
     double algorithm_starttime = 0L;
-    bool prot;
+    bool prot = false;
     for(std::multimap<std::string, gspc::pnet::type::value::value_type>::const_iterator it = valuesOnPortsMap.begin(); it != valuesOnPortsMap.end(); it++)
   	{
       if( it->first == "singular_options")

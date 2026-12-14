@@ -39,7 +39,6 @@
 		<place name="place_degBounds" type="list"/>
 		<place name="place_nworkers" type="unsigned long"/>
 		<place name="place_runtime" type="map"/>
-		<place name="place_NF_runtime" type="timing"/>
 		<place name="place_NF_list" type="list"/>
 		<place name="place_NF_list_input" type="list"/>
 		<place name="place_max_batch_size" type="long"/>
@@ -568,17 +567,15 @@
 				<in name="red_syz" type="long"/>
 				<in name="target_time" type="long"/>
 				<in name="measure_timings" type="long"/>
-				<in name="M" type="list"/>
 				<in name="ecarts_GB" type="list"/>
 				<in name="started_indices" type="list"/>
 				<inout name="balNF" type="control"/>
 				<out name="started_indices_out" type="list"/>
 				<out name="NF" type="list"/>
-				<out name="NF_runtime" type="list"/>
 				<out name="runtime" type="map"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_NF_of_spoly(runtime, base_filename, singular_options, bba_options, r, syz_comp, red_syz, target_time, measure_timings, started_indices, started_indices_out, NF, NF_runtime, blacklist, M, ecarts_GB)">
+							  function="function_NF_of_spoly(runtime, base_filename, singular_options, bba_options, r, syz_comp, red_syz, target_time, measure_timings, started_indices, started_indices_out, NF, blacklist, ecarts_GB)">
 					<cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -639,11 +636,7 @@
 							}
 							#endif
 
-							GpiVariant time;
-							poke("start", time, runtime_tmp);
 							runtime_tmp = std::max(runtime_tmp, std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count());
-							poke("stop" , time, runtime_tmp );
-							NF_runtime.push_back(time);
 
 							if (runtime_tmp-runtime_start > target_time) {
 								GpiList remaining;
@@ -671,13 +664,11 @@
 			<connect-read port="red_syz" place="place_red_syz"/>
 			<connect-read port="target_time" place="place_target_time"/>
 			<connect-read port="measure_timings" place="place_measure_timings"/>
-			<connect-read port="M" place="place_M"/>
 			<connect-read port="ecarts_GB" place="place_ecarts_GB"/>
 			<connect-in port="started_indices" place="place_started_indices"/>
 			<connect-inout port="balNF" place="place_balNF"/>
 			<connect-out-many port="started_indices_out" place="place_started_indices"/>
 			<connect-out-many port="NF" place="place_NF"/>
-			<connect-out-many port="NF_runtime" place="place_NF_runtime"/>
 			<connect-out port="runtime" place="place_runtime"/>
 		</transition>
 

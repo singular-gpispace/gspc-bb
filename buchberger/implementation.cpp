@@ -934,25 +934,35 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
     }
     else { // directly construct spoly from product criterion
       // split into polynomial part and lift part:
-      poly last;
-
       poly p1_poly=p_Copy(Pair.p1, currRing);
       poly p1_lift = p1_poly;
+      poly p1_last = NULL;
       while (p1_lift!=NULL && p_GetComp(p1_lift, currRing)==1) {
         __p_GetComp(p1_lift,currRing) = 0; // turn rank 1 vector into polynomial
-        last = p1_lift;
+        p1_last = p1_lift;
         p1_lift = pNext(p1_lift);
       }
-      pNext(last) = NULL; // split here
+      if (p1_last!=NULL) {
+        pNext(p1_last) = NULL; // split here
+      }
+      else {
+        p1_poly = NULL;
+      }
 
       poly p2_poly=p_Copy(Pair.p2, currRing);
       poly p2_lift = p2_poly;
+      poly p2_last = NULL;
       while (p2_lift!=NULL && p_GetComp(p2_lift, currRing)==1) {
         __p_GetComp(p2_lift,currRing) = 0; // turn rank 1 vector into polynomial
-        last = p2_lift;
+        p2_last = p2_lift;
         p2_lift = pNext(p2_lift);
       }
-      pNext(last) = NULL; // split here
+      if (p2_last!=NULL) {
+        pNext(p2_last) = NULL; // split here
+      }
+      else {
+        p2_poly = NULL;
+      }
 
       spoly = p_Sub( p_Mult_q(p1_poly, p2_lift, currRing), p_Mult_q(p2_poly, p1_lift, currRing), currRing);
       spoly_ecart = spoly_ecart + deg_l_spoly - p_FDeg(spoly, currRing);
@@ -1284,13 +1294,18 @@ void singular_buchberger_reduce_GB (std::string const& base_filename,
     orig_ring = readRingSSI(base_filename + "basering", false);
     
     poly f_tail = f;
-    poly f_last;
+    poly f_last = NULL;
     while (f_tail!=NULL && p_GetComp(f_tail, currRing)<=syz_comp) {
       f_last = f_tail;
       f_tail = pNext(f_tail);
     }
     if(!is_syzygy) {
-      pNext(f_last) = NULL; // use p_Split instead?
+      if(f_last!=NULL) {
+        pNext(f_last) = NULL; // use p_Split instead?
+      }
+      else {
+        f = NULL;
+      }
     }
     
     pSubtractComp(f_tail,syz_comp);
