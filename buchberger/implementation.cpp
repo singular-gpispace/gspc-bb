@@ -814,7 +814,6 @@ void singular_init(std::string const& base_filename,
 
 NO_NAME_MANGLING
 void singular_buchberger_compute_NF(std::string const& base_filename,
-                                    std::vector<poly> const& generators,
                                     int r,
                                     int index_i,
                                     int index_j,
@@ -823,9 +822,8 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
                                     long syz_comp,
                                     long red_syz,
                                     bitset const& singular_options,
-                                    [[maybe_unused]] bitset const& bba_options,
+                                    bitset const& bba_options,
                                     [[maybe_unused]] int spoly_ecart,
-                                    [[maybe_unused]] std::vector<int> const& ecartF,
                                     int deg_l_spoly,
                                     long measure_timings,
                                     GpiMap* runtime,
@@ -842,29 +840,59 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
   double start_time,stop_time;
 
 
-  //// init ideal F of reducers ////
+  //// extend the worker-local Singular reduction strategy ////
   start_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-  ideal F = idInit(r,1);
-  std::vector<poly>::const_iterator gen = generators.begin();
-  for(int ii=1; ii<=r; ii++)
+  static singular_buchberger::kNFReducerStrategy* reducer_strategy = NULL;
+  if (reducer_strategy == NULL)
   {
-    idInsertPolyOnPos(F, *gen, ii-1); ++gen;
+    int const first_ecart = read_generator_ecart(base_filename, 1);
+    poly const first_generator = read_generator(base_filename, 1, singular_options);
+    reducer_strategy = singular_buchberger::kNFReducerStrategyCreate(
+      bba_options.is_element(HOMOG), bba_options.is_element(HONEY));
+    if (reducer_strategy == NULL)
+      throw std::runtime_error("could not initialize Singular reducer strategy");
+    if (!singular_buchberger::kNFReducerStrategyAdd(
+          reducer_strategy, first_generator, first_ecart))
+      throw std::runtime_error("could not add first generator to Singular reducer strategy");
   }
-  F->rank = id_RankFreeModule(F, currRing, currRing);
-  if (F->rank==0) F->rank=1;
+  for (int k = singular_buchberger::kNFReducerStrategySize(reducer_strategy) + 1;
+       k <= r; k++)
+  {
+    int const ecart = read_generator_ecart(base_filename, k);
+    poly const generator = read_generator(base_filename, k, singular_options);
+    if (!singular_buchberger::kNFReducerStrategyAdd(
+          reducer_strategy, generator, ecart))
+      throw std::runtime_error("could not add generator to Singular reducer strategy");
+  }
   stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
+  if (measure_timings != 0) {
+    // Keep the established report key; this now also includes inserting newly
+    // read generators into the persistent Singular strategy.
+    (*runtime)[(std::string) "reading generators in NF_of_spoly (static)"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
+  }
 
   //// compute NF(spoly(F[i],F[j]), F) ////
   poly NF_spoly;
   if (old_r == 0) // new reduction
   {
+    poly const generator_i = singular_buchberger::kNFReducerStrategyGenerator(
+      reducer_strategy, index_i-1);
+    poly const generator_j = singular_buchberger::kNFReducerStrategyGenerator(
+      reducer_strategy, index_j-1);
+    if (generator_i == NULL || generator_j == NULL)
+      throw std::runtime_error(
+        "generator index missing from Singular reducer strategy: i="
+        + std::to_string(index_i) + ", j=" + std::to_string(index_j)
+        + ", r=" + std::to_string(r) + ", size="
+        + std::to_string(singular_buchberger::kNFReducerStrategySize(
+            reducer_strategy)));
     poly spoly;
     LObject Pair;
     //std::cout<<"----- NF_spoly -----> 1 <-----"<<std::endl;
     //if(TEST_syz_comp_ARG==0) {
     Pair.Init();
-    Pair.p1=F->m[index_i-1];
-    Pair.p2=F->m[index_j-1];
+    Pair.p1=generator_i;
+    Pair.p2=generator_j;
     start_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
     if (syzygy<2) { // 0: spair of GB elements, 1: spair of syzygies, 2: product criterion pair
       ksCreateSpoly(&Pair);
@@ -888,8 +916,8 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
           a1.emplace_back(std::max(0,*it2-*it1));
           a2.emplace_back(std::max(0,*it1-*it2));
         }
-        poly p1 = p_Copy(F->m[index_i-1], currRing);
-        poly p2 = p_Copy(F->m[index_j-1], currRing);
+        poly p1 = p_Copy(generator_i, currRing);
+        poly p2 = p_Copy(generator_j, currRing);
         //std::cout<<"----- NF_spoly -----> 3 <-----"<<std::endl;
         // so spoly = p1*a1 - p2*a2  (interpreting a1,a2 as monomials)
         poly p1_term=p1;
@@ -921,9 +949,9 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
       #ifdef OLD_REDTAIL
       //NF_spoly = kNF(F, currRing->qideal, spoly, 0, 4); //WHY JUST WHY ???
       //std::cout << "intstrat + redtail: " << (singular_options.is_element(INTSTRATEGY) ? 4 : 0)+(singular_options.is_element(REDTAIL) ? 0 : 1) << ", red_syz: " << red_syz << ", syz_comp: " << syz_comp << std::endl;
-      NF_spoly = SINGULAR_KERNEL_NF(F, currRing->qideal, spoly, red_syz==0 ? syz_comp : 0, singular_options.is_element(REDTAIL), singular_options,bba_options, spoly_ecart, ecartF, &status); //kNF(F, currRing->qideal, spoly, red_syz==0 ? syz_comp : 0, (singular_options.is_element(INTSTRATEGY) ? 4 : 0)+(singular_options.is_element(REDTAIL) ? 0 : 1));
+      NF_spoly = singular_buchberger::kNFWithReducer(spoly, reducer_strategy, spoly_ecart, red_syz==0 ? syz_comp : 0, singular_options.is_element(REDTAIL), &status);
       #else
-      NF_spoly = SINGULAR_KERNEL_NF(F, currRing->qideal, spoly, red_syz==0 ? syz_comp : 0, false, singular_options,bba_options, spoly_ecart, ecartF, &status); //kNF(F, currRing->qideal, spoly, red_syz==0 ? syz_comp : 0, (singular_options.is_element(INTSTRATEGY) ? 4 : 0)+1);
+      NF_spoly = singular_buchberger::kNFWithReducer(spoly, reducer_strategy, spoly_ecart, red_syz==0 ? syz_comp : 0, false, &status);
       #endif
 
       //std::cout<<"----- NF_spoly -----> 7 <-----"<<std::endl;
@@ -972,9 +1000,9 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
       #ifdef OLD_REDTAIL
       //NF_spoly = kNF(F, currRing->qideal, spoly, 0, 4); 
       //std::cout << "intstrat + redtail: " << (singular_options.is_element(INTSTRATEGY) ? 4 : 0)+(singular_options.is_element(REDTAIL) ? 0 : 1) << ", red_syz: " << red_syz << ", syz_comp: " << syz_comp << std::endl;
-      NF_spoly = SINGULAR_KERNEL_NF(F, currRing->qideal, spoly, red_syz==0 ? syz_comp : 0, singular_options.is_element(REDTAIL), singular_options, bba_options, spoly_ecart, ecartF, &status); //kNF(F, currRing->qideal, spoly, red_syz==0 ? syz_comp : 0, (singular_options.is_element(INTSTRATEGY) ? 4 : 0)+(singular_options.is_element(REDTAIL) ? 0 : 1));
+      NF_spoly = singular_buchberger::kNFWithReducer(spoly, reducer_strategy, spoly_ecart, red_syz==0 ? syz_comp : 0, singular_options.is_element(REDTAIL), &status);
       #else
-      NF_spoly = SINGULAR_KERNEL_NF(F, currRing->qideal, spoly, red_syz==0 ? syz_comp : 0, false, singular_options, bba_options, spoly_ecart, ecartF, &status); //kNF(F, currRing->qideal, spoly, red_syz==0 ? syz_comp : 0, (singular_options.is_element(INTSTRATEGY) ? 4 : 0)+1);
+      NF_spoly = singular_buchberger::kNFWithReducer(spoly, reducer_strategy, spoly_ecart, red_syz==0 ? syz_comp : 0, false, &status);
       #endif
 
       /*
@@ -1020,9 +1048,9 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
     #ifdef OLD_REDTAIL
     //NF_spoly = kNF(F, currRing->qideal, prev_result, 0, 4); //WHY JUST WHY ???
     //std::cout << "intstrat + redtail: " << (singular_options.is_element(INTSTRATEGY) ? 4 : 0)+(singular_options.is_element(REDTAIL) ? 0 : 1) << ", red_syz: " << red_syz << ", syz_comp: " << syz_comp << std::endl;
-    NF_spoly = SINGULAR_KERNEL_NF(F, currRing->qideal, prev_result, red_syz==0 ? syz_comp : 0, singular_options.is_element(REDTAIL), singular_options, bba_options, spoly_ecart, ecartF, &status); //kNF(F, currRing->qideal, prev_result, red_syz==0 ? syz_comp : 0, (singular_options.is_element(INTSTRATEGY) ? 4 : 0)+(singular_options.is_element(REDTAIL) ? 0 : 1));
+    NF_spoly = singular_buchberger::kNFWithReducer(prev_result, reducer_strategy, spoly_ecart, red_syz==0 ? syz_comp : 0, singular_options.is_element(REDTAIL), &status);
     #else
-    NF_spoly = SINGULAR_KERNEL_NF(F, currRing->qideal, prev_result, red_syz==0 ? syz_comp : 0, false, singular_options, bba_options, spoly_ecart, ecartF, &status); //kNF(F, currRing->qideal, prev_result, red_syz==0 ? syz_comp : 0, (singular_options.is_element(INTSTRATEGY) ? 4 : 0)+1);
+    NF_spoly = singular_buchberger::kNFWithReducer(prev_result, reducer_strategy, spoly_ecart, red_syz==0 ? syz_comp : 0, false, &status);
     #endif
 
     //std::cout<<"----- re-reduction -----> 4 <-----"<<std::endl;
@@ -1056,10 +1084,6 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
     }
   }
 
-
-  long elems = (long) F->nrows * (long) F->ncols;
-  if (elems>0) {omFreeSize((ADDRESS) (F->m),sizeof(poly)*elems);}
-  omFreeBin((ADDRESS) F, sip_sideal_bin);
 
   //std::cout<<"----- NF_spoly -----> 10 <-----"<<std::endl;
 

@@ -7,6 +7,11 @@
 
 namespace singular_buchberger
 {
+struct kNFReducerStrategy
+{
+  kStrategy strat;
+};
+
 template <typename Reducer>
 static void enterReducer(Reducer& reducer, kStrategy strat)
 {
@@ -37,7 +42,7 @@ static poly kNFWithReducerCanonicalize(poly p)
   return p;
 }
 
-static void kNFWithReducerCleanup(kStrategy strat)
+static void kNFWithReducerClearScratch(kStrategy strat)
 {
   int i;
 
@@ -56,8 +61,17 @@ static void kNFWithReducerCleanup(kStrategy strat)
       }
       strat->L[i].Delete();
     }
-    omFreeSize((ADDRESS)strat->L, strat->Lmax * sizeof(LObject));
   }
+  strat->Ll = -1;
+  strat->overflow = FALSE;
+}
+
+static void kNFWithReducerCleanup(kStrategy strat)
+{
+  kNFWithReducerClearScratch(strat);
+
+  if (strat->L != NULL)
+    omFreeSize((ADDRESS)strat->L, strat->Lmax * sizeof(LObject));
 
   cleanT(strat);
   if (strat->T != NULL)
@@ -69,44 +83,17 @@ static void kNFWithReducerCleanup(kStrategy strat)
   delete strat;
 }
 
-poly kNFWithReducer(poly p, ideal reducers, int ecart,
-                    std::vector<int> const& reducerEcarts,
-                    int syzComp, bool redTail, bool homog, bool honey,
-                    int* status)
+kNFReducerStrategy* kNFReducerStrategyCreate(bool homog, bool honey)
 {
-  kStrategy strat;
-  LObject h;
-  poly result = NULL;
-  int i;
-  int reducerStatus;
-  int resultStatus;
-
-  if (status != NULL)
-    *status = K_NF_WITH_REDUCER_INVALID;
-  if (p == NULL)
-  {
-    if (status != NULL)
-      *status = K_NF_WITH_REDUCER_ZERO;
-    return NULL;
-  }
   if (currRing == NULL || rField_is_Ring(currRing))
     return NULL;
-  if (reducers != NULL && !idIs0(reducers) && !reducerEcarts.empty()
-      && reducerEcarts.size()
-          < static_cast<std::vector<int>::size_type>(IDELEMS(reducers)))
-    return NULL;
-  if (reducers == NULL || idIs0(reducers))
-  {
-    if (status != NULL)
-      *status = K_NF_WITH_REDUCER_NONZERO;
-    return kNFWithReducerCanonicalize(pCopy(p));
-  }
 
-  strat = new skStrategy;
-  strat->syzComp = syzComp;
-  strat->ak = id_RankFreeModule(reducers, currRing);
-  if (pMaxComp(p) > strat->ak)
-    strat->ak = pMaxComp(p);
+  kNFReducerStrategy* reducers = new kNFReducerStrategy;
+  kStrategy strat = new skStrategy;
+  reducers->strat = strat;
+
+  strat->syzComp = 0;
+  strat->ak = 1;
   strat->homog = homog;
   strat->LazyPass = rField_has_simple_inverse(currRing) ? 20 : 2;
   strat->LazyDegree = 1;
@@ -118,7 +105,6 @@ poly kNFWithReducer(poly p, ideal reducers, int ecart,
   strat->honey = honey;
   initBuchMoraPos(strat);
   initBba(strat);
-  strat->noTailReduction = !redTail;
 
   strat->sl = -1;
   strat->tl = -1;
@@ -130,19 +116,83 @@ poly kNFWithReducer(poly p, ideal reducers, int ecart,
   strat->Lmax = setmaxL;
   strat->L = initL(strat->Lmax);
 
-  for (i = 0; i < IDELEMS(reducers); i++)
+  return reducers;
+}
+
+void kNFReducerStrategyDestroy(kNFReducerStrategy* reducers)
+{
+  if (reducers == NULL)
+    return;
+  kNFWithReducerCleanup(reducers->strat);
+  delete reducers;
+}
+
+int kNFReducerStrategySize(kNFReducerStrategy const* reducers)
+{
+  if (reducers == NULL)
+    return 0;
+  return reducers->strat->tl + 1;
+}
+
+bool kNFReducerStrategyAdd(kNFReducerStrategy* reducers, poly reducer,
+                           int ecart)
+{
+  if (reducers == NULL || reducer == NULL)
+    return false;
+
+  kStrategy strat = reducers->strat;
+  reducer = kNFWithReducerCanonicalize(reducer);
+  strat->ak = si_max(strat->ak, static_cast<int>(pMaxComp(reducer)));
+
+  LObject entry(reducer, currRing);
+  strat->initEcart(&entry);
+  if (ecart >= 0)
+    entry.ecart = ecart;
+  entry.SetShortExpVector();
+  enterReducer(entry, strat);
+  entry.Clear();
+  return true;
+}
+
+poly kNFReducerStrategyGenerator(kNFReducerStrategy const* reducers,
+                                 int index)
+{
+  if (reducers == NULL || index < 0 || index >= kNFReducerStrategySize(reducers))
+    return NULL;
+  TObject* reducer = reducers->strat->R[index];
+  return reducer == NULL ? NULL : reducer->p;
+}
+
+poly kNFWithReducer(poly p, kNFReducerStrategy* reducers, int ecart,
+                    int syzComp, bool redTail, int* status)
+{
+  LObject h;
+  poly result = NULL;
+  int reducerStatus;
+  int resultStatus;
+
+  if (status != NULL)
+    *status = K_NF_WITH_REDUCER_INVALID;
+  if (p == NULL)
   {
-    if (reducers->m[i] != NULL)
-    {
-      LObject reducer(kNFWithReducerCanonicalize(pCopy(reducers->m[i])), currRing);
-      strat->initEcart(&reducer);
-      if (!reducerEcarts.empty())
-        reducer.ecart = reducerEcarts[i];
-      reducer.SetShortExpVector();
-      enterReducer(reducer, strat);
-      reducer.Clear();
-    }
+    if (status != NULL)
+      *status = K_NF_WITH_REDUCER_ZERO;
+    return NULL;
   }
+  if (currRing == NULL || rField_is_Ring(currRing) || reducers == NULL)
+    return NULL;
+  if (kNFReducerStrategySize(reducers) == 0)
+  {
+    if (status != NULL)
+      *status = K_NF_WITH_REDUCER_NONZERO;
+    return kNFWithReducerCanonicalize(pCopy(p));
+  }
+
+  kStrategy strat = reducers->strat;
+  kNFWithReducerClearScratch(strat);
+  strat->syzComp = syzComp;
+  strat->ak = si_max(strat->ak, static_cast<int>(pMaxComp(p)));
+  strat->noTailReduction = !redTail;
 
   h.p = kNFWithReducerCanonicalize(pCopy(p));
   strat->initEcart(&h);
@@ -181,9 +231,59 @@ poly kNFWithReducer(poly p, ideal reducers, int ecart,
       : K_NF_WITH_REDUCER_INCOMPLETE;
   }
 
-  kNFWithReducerCleanup(strat);
+  kNFWithReducerClearScratch(strat);
   if (status != NULL)
     *status = resultStatus;
+  return result;
+}
+
+poly kNFWithReducer(poly p, ideal reducers, int ecart,
+                    std::vector<int> const& reducerEcarts,
+                    int syzComp, bool redTail, bool homog, bool honey,
+                    int* status)
+{
+  int i;
+
+  if (status != NULL)
+    *status = K_NF_WITH_REDUCER_INVALID;
+  if (p == NULL)
+  {
+    if (status != NULL)
+      *status = K_NF_WITH_REDUCER_ZERO;
+    return NULL;
+  }
+  if (currRing == NULL || rField_is_Ring(currRing))
+    return NULL;
+  if (reducers != NULL && !idIs0(reducers) && !reducerEcarts.empty()
+      && reducerEcarts.size()
+          < static_cast<std::vector<int>::size_type>(IDELEMS(reducers)))
+    return NULL;
+  if (reducers == NULL || idIs0(reducers))
+  {
+    if (status != NULL)
+      *status = K_NF_WITH_REDUCER_NONZERO;
+    return kNFWithReducerCanonicalize(pCopy(p));
+  }
+
+  kNFReducerStrategy* incremental = kNFReducerStrategyCreate(homog, honey);
+  if (incremental == NULL)
+    return NULL;
+  incremental->strat->ak = si_max(
+    incremental->strat->ak,
+    static_cast<int>(id_RankFreeModule(reducers, currRing)));
+
+  for (i = 0; i < IDELEMS(reducers); i++)
+  {
+    if (reducers->m[i] != NULL)
+    {
+      int reducerEcart = reducerEcarts.empty() ? -1 : reducerEcarts[i];
+      kNFReducerStrategyAdd(incremental, pCopy(reducers->m[i]), reducerEcart);
+    }
+  }
+
+  poly result = kNFWithReducer(
+    p, incremental, ecart, syzComp, redTail, status);
+  kNFReducerStrategyDestroy(incremental);
   return result;
 }
 }

@@ -602,26 +602,7 @@
 								continue;
 							}
 
-							double read_poly_start = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-
-							// add generators to a static variable, so each element will be read in only once per worker
-							static std::vector<poly> generators;
-							static std::vector<int> generator_ecarts;
-							//static_assert(sizeof(poly)==sizeof(void*));
-							for (int k=generators.size()+1; k<=r; k++)
-							{
-								int const ecart = RESOLVE_INTERFACE_FUNCTION(read_generator_ecart) (base_filename, k);
-								poly const generator = RESOLVE_INTERFACE_FUNCTION(read_generator) (base_filename, k, singular_options);
-								generators.emplace_back(generator);
-								generator_ecarts.emplace_back(ecart);
-							}
-
-							double read_poly_stop = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-							if (measure_timings != 0) {
-								runtime[(std::string) "reading generators in NF_of_spoly (static)"] = GpiList({-1.0, read_poly_stop, read_poly_stop-read_poly_start, 1L});
-							}
-
-							RESOLVE_INTERFACE_FUNCTION(singular_buchberger_compute_NF) (base_filename, generators, r, started_indices_i, started_indices_j, started_indices_old_r, started_indices_syzygy, syz_comp, red_syz, singular_options, bba_options, started_indices_ecart, generator_ecarts, started_indices_deg_l_spoly, measure_timings, &runtime, &NF); //## handle runtime better (maybe pass a temp. variable and then add to runtime?)
+							RESOLVE_INTERFACE_FUNCTION(singular_buchberger_compute_NF) (base_filename, r, started_indices_i, started_indices_j, started_indices_old_r, started_indices_syzygy, syz_comp, red_syz, singular_options, bba_options, started_indices_ecart, started_indices_deg_l_spoly, measure_timings, &runtime, &NF); //## handle runtime better (maybe pass a temp. variable and then add to runtime?)
 
 							#ifdef DEBUG_BBA
 							if(NF.size()>NF_size)
