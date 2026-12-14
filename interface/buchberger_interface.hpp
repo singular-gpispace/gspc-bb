@@ -866,7 +866,7 @@ void queue_get_job_list(sPairQueue Q,
                         long head_size,
                         int r,
                         GpiSet const& syzygy_indices,
-                        GpiList& update_job_queue
+                        GpiList& job_queue
 #ifdef DEBUGFILE_BBA
                         , std::ofstream& debugfile
 #endif

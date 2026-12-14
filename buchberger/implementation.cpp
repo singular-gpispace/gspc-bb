@@ -2100,7 +2100,7 @@ void queue_get_job_list(sPairQueue Q,
                         long head_size,
                         int r,
                         GpiSet const& syzygy_indices,
-                        GpiList& update_job_queue
+                        GpiList& job_queue
 #ifdef DEBUGFILE_BBA
                         , std::ofstream& debugfile
 #endif
@@ -2126,7 +2126,7 @@ void queue_get_job_list(sPairQueue Q,
     if (old_r>=r) {continue;} // withhold s-pair from the job-queue until r has increased!
 
     #ifdef DEBUG_BBA
-    std::cout << "adding " << indices.first << "," << indices.second << " (old_r="<<old_r<<") to update_job_queue, syzygy=(" << (syzygy_indices.find(indices.first)!=syzygy_indices.end() ? 1 : 0) << "," << (syzygy_indices.find(indices.second)!=syzygy_indices.end() ? 1 : 0) << "), PC: " << (PC ? 1 : 0) << std::endl;
+    std::cout << "adding " << indices.first << "," << indices.second << " (old_r="<<old_r<<") to job_queue, syzygy=(" << (syzygy_indices.find(indices.first)!=syzygy_indices.end() ? 1 : 0) << "," << (syzygy_indices.find(indices.second)!=syzygy_indices.end() ? 1 : 0) << "), PC: " << (PC ? 1 : 0) << std::endl;
     #endif
     #ifdef DEBUGFILE_BBA
     debugfile <<"("<<indices.first<<","<<indices.second<<") ";
@@ -2134,7 +2134,7 @@ void queue_get_job_list(sPairQueue Q,
     #endif
 
 
-    update_job_queue.emplace_back(GpiList({indices.first, indices.second, old_r, (int) (PC ? 2 : (syzygy_indices.find(indices.first)!=syzygy_indices.end() ? 1 : 0)), ecart, deg_l_spoly}));
+    job_queue.emplace_back(GpiList({indices.first, indices.second, old_r, (int) (PC ? 2 : (syzygy_indices.find(indices.first)!=syzygy_indices.end() ? 1 : 0)), ecart, deg_l_spoly}));
     insert_counter++;
   }
   #ifdef DEBUGFILE_BBA

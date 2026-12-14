@@ -22,11 +22,8 @@
 					<value>0</value>
 			</token>
 		</place>
-		<place name="place_update_r" type="tuple__int__list__set"/>
 		<place name="place_M" type="list"/>
 		<place name="place_balNF" type="control"/>
-		<place name="place_job_queue" type="list"/>
-		<place name="place_update_job_queue" type="list"/>
 		<place name="place_job_queue_running" type="set"/>
 		<!--place name="place_started_indices" type="running_reduction"/-->
 		<place name="place_started_indices" type="list"/>
@@ -60,13 +57,6 @@
 					<value>[]</value>
 			</token>
 		</place>
-		<place name="place_enable_update_Q_2" type="control">
-			<token>
-					<value>[]</value>
-			</token>
-		</place>
-
-
 
 		<transition name="init">
 			<defun>
@@ -77,7 +67,6 @@
 				<out name="nworkers" type="unsigned long"/>
 				<out name="degBounds" type="list"/>
 				<out name="started_indices" type="list"/>
-				<out name="job_queue" type="list"/>
 				<out name="job_queue_running" type="set"/>
 				<out name="blacklist" type="set"/>
 				<out name="r" type="int"/>
@@ -102,7 +91,7 @@
 				<out name="syzygy_indices" type="set"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_init(NF_list, started_indices, installdir, degBounds, nworkers, runtime, base_filename, input, r, M, ecarts_GB, bba_options, singular_options, balNF, blacklist, BB_finished, NF, syz_comp, red_syz, measure_timings, job_queue, job_queue_running, max_batch_size, head_size_factor, target_time, current_time, mv_avg_base, rank, syzygy_indices)">
+							  function="function_init(NF_list, started_indices, installdir, degBounds, nworkers, runtime, base_filename, input, r, M, ecarts_GB, bba_options, singular_options, balNF, blacklist, BB_finished, NF, syz_comp, red_syz, measure_timings, job_queue_running, max_batch_size, head_size_factor, target_time, current_time, mv_avg_base, rank, syzygy_indices)">
 				  <cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -254,6 +243,7 @@
 
 												// add (i,j) to started indices:
 												started_indices.push_back(si);
+												job_queue_running.insert(GpiList({i,j}));
 											}
 
 											// add (i,j) and information about lcm(fi,fj) to the queue:
@@ -359,23 +349,6 @@
 
 						// build M
 						M = vec2list(Mvec); // will have just one element
-
-						// start jobs:
-						job_queue = GpiList({});
-						/*
-						int insert_counter=0;
-						long batch_size = static_cast<long>(std::llround(static_cast<double>(target_time)/current_time.avg));
-						batch_size = std::min(batch_size, max_batch_size);
-						batch_size = std::max(batch_size, 1L);
-						long head_size = batch_size * nworkers * head_size_factor;
-						for(sPairQueue_class::iterator entry=Q.begin(); insert_counter<head_size && entry!=Q.end(); ++entry)
-						{
-							std::pair<int,int> indices = entry->first;
-							bool PC = (entry->second).PC;
-							job_queue.emplace_back(GpiList({indices.first,indices.second,(int) 0, (int) (PC ? 2 : 0)}));
-							insert_counter++;
-						}
-						*/
 
 						/*
 						if(Q.size()==0)
@@ -489,7 +462,6 @@
 			<connect-out port="runtime" place="place_runtime"/>
 			<connect-out port="bba_options" place="place_bba_options"/>
 			<connect-out port="singular_options" place="place_singular_options"/>
-			<connect-out port="job_queue" place="place_job_queue"/>
 			<connect-out port="job_queue_running" place="place_job_queue_running"/>
 			<connect-out port="max_batch_size" place="place_max_batch_size"/>
 			<connect-out port="head_size_factor" place="place_head_size_factor"/>
@@ -703,11 +675,10 @@
 				<in name="installdir" type="string"/>
 				<in name="degBounds" type="list"/>
 				<in name="NF_list_input" type="list"/>
-				<in name="r_in" type="int"/>
-				<in name="ecarts_GB_in" type="list"/>
-				<in name="blacklist" type="set"/>
+				<inout name="r_in" type="int"/>
+				<inout name="ecarts_GB_in" type="list"/>
+				<inout name="blacklist" type="set"/>
 				<in name="enable_update_Q_1" type="control"/>
-				<in name="enable_update_Q_2" type="control"/>
 				<in name="target_time" type="long"/>
 				<in name="current_time" type="moving_avg"/>
 				<in name="max_batch_size" type="long"/>
@@ -721,16 +692,16 @@
 				<inout name="syzygy_indices" type="set"/>
 				<inout name="n_syzygies" type="int"/>
 				<inout name="M" type="list"/>
-				<out name="update_r" type="list"/>
-				<out name="enable_update_Q_2_out" type="list"/>
-				<out name="update_job_queue" type="list"/>
+				<inout name="job_queue_running" type="set"/>
+				<out name="started_indices" type="list"/>
+				<out name="enable_update_Q_1_out" type="control"/>
 				<out name="paused_indices" type="list"/>
 				<out name="runtime" type="map"/>
 				<out name="enable_get_NF_list" type="control"/>
 				<out name="BB_finished" type="list"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_update_Q(paused_indices, NF_list_input, enable_get_NF_list, installdir, degBounds, runtime, base_filename, r_in, ecarts_GB_in, n_syzygies, syzygy_indices, update_r, enable_update_Q_2_out, M, BB_finished, blacklist, nT_started_indices, nworkers, update_job_queue, target_time, current_time, max_batch_size, head_size_factor, singular_options, bba_options, syz_comp, red_syz, rank, measure_timings)">
+							  function="function_update_Q(paused_indices, NF_list_input, enable_get_NF_list, installdir, degBounds, runtime, base_filename, r_in, ecarts_GB_in, n_syzygies, syzygy_indices, M, BB_finished, blacklist, nT_started_indices, nworkers, job_queue_running, started_indices, enable_update_Q_1_out, target_time, current_time, max_batch_size, head_size_factor, singular_options, bba_options, syz_comp, red_syz, rank, measure_timings)">
 				  <cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -1331,16 +1302,10 @@
 					{
 						if (r>r_in || new_blacklist.size()>blacklist.size())
 						{
-							GpiVariant new_values;
-							poke("first" , new_values, r);
-							poke("second", new_values, new_ecarts_GB);
-							poke("third" , new_values, new_blacklist);
-							update_r.push_back(new_values);
+							r_in = r;
+							ecarts_GB_in = new_ecarts_GB;
+							blacklist = new_blacklist;
 						}
-						else {
-							enable_update_Q_2_out.push_back(CONTROL_TOKEN); // skip update_r transition and directly enable update_Q_2, as r has not increased and no new elements have been blacklisted
-						}
-						
 					}
 					else // queue empty ==> terminate Buchberger algorithm
 					{
@@ -1351,7 +1316,6 @@
 
 					// (H) start jobs:
 					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (H) start jobs" << std::endl;
-					update_job_queue = GpiList({remove_from_running});
 					#ifdef DEBUGFILE_BBA
 					debugfile << "remove from running: ";
 					for(GpiSet::const_iterator it=remove_from_running.begin(); it!=remove_from_running.end(); ++it) {
@@ -1359,54 +1323,77 @@
 					}
 					debugfile << "\n";
 					#endif
-					//for(sPairQueue_class::iterator entry=Q.begin(); entry!=Q.hend(); ++entry)
-					
+
+					for (GpiSet::const_iterator it=remove_from_running.begin(); it!=remove_from_running.end(); ++it)
+					{
+						job_queue_running.erase(*it);
+					}
+
 					long batch_size = static_cast<long>(std::llround(static_cast<double>(target_time)/current_time.avg));
 					batch_size = std::min(batch_size, max_batch_size);
 					batch_size = std::max(batch_size, 1L);
 					long head_size = batch_size * nworkers * head_size_factor;
-					//std::cout << "\nBUILDING JOB QUEUE" << std::endl;
-					
-					RESOLVE_INTERFACE_FUNCTION(queue_get_job_list) (Q, head_size, r, syzygy_indices, update_job_queue
+
+					GpiList job_queue;
+					RESOLVE_INTERFACE_FUNCTION(queue_get_job_list) (Q, head_size, r, syzygy_indices, job_queue
 #ifdef DEBUGFILE_BBA
 						, debugfile
 #endif
 						);
 
-					//QQ START OF queue_get_job_list
-					/*
-					bool first=true;
-					int insert_counter=0;
-					for (sPairQueue_class::iterator entry=Q.begin(); insert_counter<head_size &&  entry!=Q.end(); ++entry)
+					GpiList available_jobs;
+					for (GpiList::const_iterator it=job_queue.begin(); it!=job_queue.end(); ++it)
 					{
-						#ifdef DEBUGFILE_BBA
-						if (first) {
-							debugfile << "starting jobs: ";
-							first = false;
+						GpiList::const_iterator job_it = get_list(*it).begin();
+						int i = boost::get<int>(*job_it); ++job_it;
+						int j = boost::get<int>(*job_it);
+						if (job_queue_running.find(GpiList({i,j}))==job_queue_running.end())
+						{
+							available_jobs.emplace_back(*it);
 						}
-						#endif
-						std::pair<int,int> indices = entry->first;
-						int old_r = (entry->second).old_r;
-						bool PC = (entry->second).PC;
-						if (old_r>=r) {continue;} // withhold s-pair from the job-queue until r has increased!
-
-						#ifdef DEBUG_BBA
-						std::cout << "adding " << indices.first << "," << indices.second << " (old_r="<<old_r<<") to update_job_queue, syzygy=(" << (syzygy_indices.find(indices.first)!=syzygy_indices.end() ? 1 : 0) << "," << (syzygy_indices.find(indices.second)!=syzygy_indices.end() ? 1 : 0) << "), PC: " << (PC ? 1 : 0) << std::endl;
-						#endif
-						#ifdef DEBUGFILE_BBA
-						debugfile <<"("<<indices.first<<","<<indices.second<<","<<old_r<<") ";
-						#endif
-
-
-						update_job_queue.emplace_back(GpiList({indices.first, indices.second, old_r, (int) (PC ? 2 : (syzygy_indices.find(indices.first)!=syzygy_indices.end() ? 1 : 0))}));
-						insert_counter++;
 					}
-					#ifdef DEBUGFILE_BBA
-					if (!first)	debugfile << "\n";
-					#endif
-					*/
-					//QQ END OF queue_get_job_list
+					job_queue = std::move(available_jobs);
 
+					// With fixed-size batches, the reservation set is the authoritative
+					// count of work already emitted, including activities whose input
+					// tokens are currently reserved by a worker.
+					unsigned long nrunning = static_cast<unsigned long>(job_queue_running.size());
+					if (nrunning < nworkers)
+					{
+						batch_size = std::min(batch_size, static_cast<long>(job_queue.size()/(nworkers-nrunning)));
+						batch_size = std::max(batch_size, 1L);
+
+						while (job_queue.size()>0 && nrunning < nworkers)
+						{
+							GpiList batch;
+							for (int ind=0; ind<batch_size && job_queue.size()>0; ++ind)
+							{
+								GpiList job = get_list(job_queue.front());
+								GpiList::const_iterator job_it = job.begin();
+								int i = boost::get<int>(*job_it); ++job_it;
+								int j = boost::get<int>(*job_it); ++job_it;
+								int old_r = boost::get<int>(*job_it); ++job_it;
+								int syzygy = boost::get<int>(*job_it); ++job_it;
+								int ecart = boost::get<int>(*job_it); ++job_it;
+								int deg_l_spoly = boost::get<int>(*job_it);
+
+								GpiVariant started_index;
+								poke("i", started_index, i);
+								poke("j", started_index, j);
+								poke("old_r", started_index, old_r);
+								poke("syzygy", started_index, syzygy);
+								poke("ecart", started_index, ecart);
+								poke("deg_l_spoly", started_index, deg_l_spoly);
+								batch.push_back(started_index);
+								job_queue_running.insert(GpiList({i,j}));
+								job_queue.pop_front();
+							}
+							++nrunning;
+							started_indices.push_back(batch);
+						}
+					}
+
+					enable_update_Q_1_out = CONTROL_TOKEN;
 
 
 					#ifdef DEBUGFILE_BBA
@@ -1446,9 +1433,9 @@
 			<connect-read port="base_filename" place="place_base_filename"/>
 			<connect-read port="installdir" place="place_installdir"/>
 			<connect-read port="degBounds" place="place_degBounds"/>
-			<connect-read port="r_in" place="place_r"/>
-			<connect-read port="ecarts_GB_in" place="place_ecarts_GB"/>
-			<connect-read port="blacklist" place="place_blacklist"/>
+			<connect-inout port="r_in" place="place_r"/>
+			<connect-inout port="ecarts_GB_in" place="place_ecarts_GB"/>
+			<connect-inout port="blacklist" place="place_blacklist"/>
 			<connect-read port="target_time" place="place_target_time"/>
 			<connect-read port="current_time" place="place_current_time"/>
 			<connect-read port="max_batch_size" place="place_max_batch_size"/>
@@ -1461,226 +1448,16 @@
 			<connect-read port="measure_timings" place="place_measure_timings"/>
 			<connect-in port="NF_list_input" place="place_NF_list_input"/>
 			<connect-in port="enable_update_Q_1" place="place_enable_update_Q_1"/>
-			<connect-in port="enable_update_Q_2" place="place_enable_update_Q_2"/>
 			<connect-inout port="n_syzygies" place="place_n_syzygies"/>
 			<connect-inout port="syzygy_indices" place="place_syzygy_indices"/>
 			<connect-inout port="M" place="place_M"/>
+			<connect-inout port="job_queue_running" place="place_job_queue_running"/>
 			<connect-out port="runtime" place="place_runtime"/>
-			<connect-out port="update_job_queue" place="place_update_job_queue"/>
+			<connect-out port="enable_update_Q_1_out" place="place_enable_update_Q_1"/>
 			<connect-out port="enable_get_NF_list" place="place_enable_get_NF_list"/>
-			<connect-out-many port="update_r" place="place_update_r"/>
-			<connect-out-many port="enable_update_Q_2_out" place="place_enable_update_Q_2"/>
+			<connect-out-many port="started_indices" place="place_started_indices"/>
 			<connect-out-many port="paused_indices" place="place_paused_indices"/>
 			<connect-out-many port="BB_finished" place="place_BB_finished"/>
-		</transition>
-
-
-
-		<transition name="update_job_queue">
-			<defun>
-				<require key="update_job_queue" mandatory="true"/>
-				<in name="update_job_queue" type="list"/>
-				<in name="nT_started_indices" type="unsigned long"/>
-				<in name="nT_paused_indices" type="unsigned long"/>
-				<inout name="job_queue_running" type="set"/>
-				<inout name="job_queue" type="list"/>
-				<out name="enable_update_Q_1" type="control"/>
-				<module name="singular_buchberger"
-								require_function_unloads_without_rest="false"
-								function="update_job_queue(enable_update_Q_1, job_queue_running, update_job_queue, job_queue, nT_started_indices, nT_paused_indices)">
-					<cinclude href="interface/buchberger_interface.hpp"/>
-						<cinclude href="gspc/util/dynamic_linking.hpp"/>
-					<cinclude href="boost/variant.hpp"/>
-					<cinclude href="chrono"/>
-					<code><![CDATA[
-					//std::cout << "ENTERING update_job_queue" << std::endl;
-
-						#ifdef DEBUG_BBA
-						std::cout << "update_job_queue: update          : " << joblist_to_string(update_job_queue) << std::endl;
-						std::cout << "update_job_queue: remove          : " << joblist_to_string(get_set(update_job_queue.front())) << std::endl;
-						std::cout << "update_job_queue: running   before: " << joblist_to_string(job_queue_running) << std::endl;
-						std::cout << "update_job_queue: job_queue before: " << joblist_to_string(job_queue) << std::endl;
-						#endif
-
-						GpiList::const_iterator it=update_job_queue.begin();
-						GpiSet remove_from_running = get_set(*it); ++it;
-						for (GpiSet::const_iterator it2=remove_from_running.begin(); it2!=remove_from_running.end(); ++it2)
-						{
-							/*
-							GpiList NF = get_list(*it2);
-							GpiList::const_iterator it = NF.begin();
-							int i = boost::get<int>(*it2); ++it2;
-							int j = boost::get<int>(*it2);
-							job_queue_running.erase(GpiList({i,j}));
-							*/
-							job_queue_running.erase(*it2);
-						}
-
-						job_queue = GpiList({});
-
-						for (; it!=update_job_queue.end(); ++it) {
-							GpiList::const_iterator itt = get_list(*it).begin();
-							int i = boost::get<int>(*itt); ++itt;
-							int j = boost::get<int>(*itt);
-							if (job_queue_running.find(GpiList({i,j}))==job_queue_running.end()) { //## makes sure, no computation is started twice. Could this be removed?
-								job_queue.emplace_back(*it);
-							}
-						}
-
-						#ifdef DEBUG_BBA
-						std::cout << "update_job_queue: running    after: " << joblist_to_string(job_queue_running) << std::endl;
-						std::cout << "update_job_queue: job_queue  after: " << joblist_to_string(job_queue) << std::endl;
-						std::cout << "nT_started_indices="<<nT_started_indices<<", nT_paused_indices="<<nT_paused_indices << std::endl;
-						#endif
-
-						//std::cout << "EXITING update_job_queue" << std::endl;
-					]]></code>
-				</module>
-			</defun>
-			<connect-number-of-tokens port="nT_started_indices" place="place_started_indices"/>
-			<connect-number-of-tokens port="nT_paused_indices" place="place_paused_indices"/>
-			<connect-in port="update_job_queue" place="place_update_job_queue"/>
-			<connect-inout port="job_queue_running" place="place_job_queue_running"/>
-			<connect-inout port="job_queue" place="place_job_queue"/>
-			<connect-out port="enable_update_Q_1" place="place_enable_update_Q_1"/>
-		</transition>
-
-
-
-		<transition name="start_jobs">
-			<defun>
-				<require key="start_jobs" mandatory="true"/>
-				<in name="nworkers" type="unsigned long"/>
-				<in name="nT_started_indices" type="unsigned long"/>
-				<in name="r" type="int"/>
-				<in name="max_batch_size" type="long"/>
-				<in name="target_time" type="long"/>
-				<in name="current_time" type="moving_avg"/>
-				<inout name="job_queue" type="list"/>
-				<inout name="job_queue_running" type="set"/>
-				<out name="started_indices" type="list"/>
-				<module name="singular_buchberger"
-								require_function_unloads_without_rest="false"
-								function="start_jobs(job_queue_running, job_queue, started_indices, nT_started_indices, nworkers, r, max_batch_size, target_time, current_time)">
-					<cinclude href="interface/buchberger_interface.hpp"/>
-						<cinclude href="gspc/util/dynamic_linking.hpp"/>
-					<cinclude href="boost/variant.hpp"/>
-					<cinclude href="chrono"/>
-					<code><![CDATA[
-						//std::cout << "ENTERING start_jobs (nrunning="<<nT_started_indices<<", nworkers="<<nworkers<<")" << std::endl;
-
-						unsigned long nrunning = nT_started_indices;
-
-
-						long batch_size = static_cast<long>(std::llround(static_cast<double>(target_time)/current_time.avg));
-						batch_size = std::min(batch_size, static_cast<long>(job_queue.size()/(nworkers-nrunning)));
-						batch_size = std::min(batch_size, max_batch_size);
-						batch_size = std::max(batch_size, 1L);
-
-						#ifdef DEBUG_BBA
-						std::cout << "nrunning: " <<nrunning<< ", nworkers: " <<nworkers<<  ", batch_size: " <<batch_size<<  ", current_time: " <<current_time.avg<< std::endl;
-						std::cout << "start_jobs: job_queue before: " << joblist_to_string(job_queue) << std::endl;
-						//print_variant(job_queue);
-						#endif
-
-						//while (job_queue.size()>0 && nrunning*2<nworkers*3) {
-						while (job_queue.size()>0 && nrunning < nworkers) { // only have as many jobs running as there are NF_of_spoly transitions
-							GpiList batch = {};
-							for(int ind=0; ind<batch_size && job_queue.size()>0; ind++) {
-								GpiList job = get_list(job_queue.front());
-								GpiList::const_iterator it = job.begin();
-								int i	   = boost::get<int>(*it); ++it;
-								int j      = boost::get<int>(*it); ++it;
-								int old_r  = boost::get<int>(*it); ++it;
-								int syzygy = boost::get<int>(*it); ++it;
-								int ecart  = boost::get<int>(*it); ++it;
-								int deg_l_spoly = boost::get<int>(*it);
-
-								GpiVariant si;
-								poke("i"     , si, i);
-								poke("j"     , si, j);
-								poke("old_r" , si, old_r);
-								poke("syzygy", si, syzygy);
-								poke("ecart" , si, ecart);
-								poke("deg_l_spoly" , si, deg_l_spoly);
-								batch.push_back(si);
-
-								#ifdef DEBUG_BBA
-								std::cout << " start_jobs: adding ("<<i<<","<<j<<","<<old_r<<","<<syzygy<<") to started_indices" << std::endl;
-								#endif
-								// add (i,j) to started indices:
-								job_queue_running.insert(GpiList({i,j}));
-								job_queue.pop_front();
-							}
-							nrunning++;
-							started_indices.push_back(batch);
-						}
-
-						#ifdef DEBUG_BBA
-						std::cout << "start_jobs: job_queue after: " << joblist_to_string(job_queue) << std::endl;
-						//print_variant(job_queue);
-						#endif
-
-						//std::cout << "EXITING start_jobs" << std::endl;
-						//((stack_size(${job_queue}) :gt: 0UL) :and: (${nT_started_indices}*2UL :lt: ${nworkers}*3UL))
-						//                             :and: (${nT_started_indices} :lt: ${nworkers})
-
-					]]></code>
-				</module>
-			</defun>
-			<condition>
-				((stack_size(${job_queue}) :gt: 0UL) :and: (${nT_started_indices} :lt: ${nworkers}))
-			</condition>
-			<connect-read port="nworkers" place="place_nworkers"/>
-			<connect-read port="r" place="place_r"/>
-			<connect-read port="max_batch_size" place="place_max_batch_size"/>
-			<connect-read port="target_time" place="place_target_time"/>
-			<connect-read port="current_time" place="place_current_time"/>
-			<connect-number-of-tokens port="nT_started_indices" place="place_started_indices"/>
-			<connect-inout port="job_queue" place="place_job_queue"/>
-			<connect-inout port="job_queue_running" place="place_job_queue_running"/>
-			<connect-out-many port="started_indices" place="place_started_indices"/>
-		</transition>
-
-
-
-		<transition name="update_r" priority="1">
-			<defun>
-				<require key="misc3" mandatory="true"/>
-				<in name="update_r_bl" type="tuple__int__list__set"/>
-				<inout name="r" type="int"/>
-				<inout name="ecarts_GB" type="list"/>
-				<inout name="blacklist" type="set"/>
-				<out name="enable_update_Q_2" type="control"/>
-				<!--expression>
-					${r}         := ${update_r_bl.first};
-					${ecarts_GB} := ${update_r_bl.second};
-					${blacklist} := ${update_r_bl.third};
-					${enable_update_Q_2} := [];
-				</expression-->
-				<module name="singular_buchberger"
-								require_function_unloads_without_rest="false"
-								function="update_r(update_r_bl, r, ecarts_GB, blacklist, enable_update_Q_2)">
-					<cinclude href="interface/buchberger_interface.hpp"/>
-						<cinclude href="gspc/util/dynamic_linking.hpp"/>
-					<cinclude href="boost/variant.hpp"/>
-					<cinclude href="chrono"/>
-					<code><![CDATA[
-
-						r         = update_r_bl.first;
-						ecarts_GB = update_r_bl.second;
-						blacklist = update_r_bl.third;
-						//blacklist.insert(update_r_bl.second.begin(), update_r_bl.second.end());
-						enable_update_Q_2 = CONTROL_TOKEN;
-
-					]]></code>
-				</module>
-			</defun>
-			<connect-in port="update_r_bl" place="place_update_r"/>
-			<connect-inout port="r" place="place_r"/>
-			<connect-inout port="ecarts_GB" place="place_ecarts_GB"/>
-			<connect-inout port="blacklist" place="place_blacklist"/>
-			<connect-out port="enable_update_Q_2" place="place_enable_update_Q_2"/>
 		</transition>
 
 
@@ -1793,7 +1570,6 @@
 				<in name="BB_finished" type="control"/>
 				<in name="M" type="list"/>
 				<in name="r" type="int"/>
-				<in name="job_queue" type="list"/>
 				<in name="syzygy_indices" type="set"/>
 				<inout name="n_syzygies" type="int"/>
 				<out name="generator_indices" type="list"/>
@@ -1931,7 +1707,6 @@
 			<connect-in port="BB_finished" place="place_BB_finished"/>
 			<connect-in port="M" place="place_M"/>
 			<connect-in port="r" place="place_r"/>
-			<connect-in port="job_queue" place="place_job_queue"/>
 			<connect-in port="syzygy_indices" place="place_syzygy_indices"/>
 			<connect-inout port="n_syzygies" place="place_n_syzygies"/>
 			<connect-out port="generator_indices" place="place_generator_indices"/>
