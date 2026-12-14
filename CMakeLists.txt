@@ -73,3 +73,8 @@ install (DIRECTORY examples
   DESTINATION "${CMAKE_INSTALL_PREFIX}/share"
 )
 
+# Worker-side Singular calls load this helper directly from installdir.
+install (FILES examples/buchbergergp.lib
+  DESTINATION "${CMAKE_INSTALL_PREFIX}"
+)
+

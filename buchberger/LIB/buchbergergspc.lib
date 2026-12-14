@@ -54,7 +54,8 @@ RETURN: a buchbergerConfigToken with the standard configuration for the buchberg
     t.maxBatchSize=20;  // by default: max_batch_size = 20
     t.syzComp=0;        // by default: syz_comp = 0 (i.e. no syzygy/lift computation)
     t.redSyz=1;         // by default: red_syz = 1 (i.e. syzygies are used in reductions, but not for building s-polys)
-    t.measureTimings=0; // by default: no time measurement
+    // 0: off, 1: fine-grained transition statistics, 2: whole workflow only
+    t.measureTimings=0;
     t.readResult=1;     // by default: read result from files (if set to 0, the result is not read from files, but only the number of generators is returned)
     return(t);
 }
@@ -64,6 +65,11 @@ static proc gspc_buchberger_static(def I_in, gspcConfigToken gc, buchbergerConfi
 RETURN: internal token output of the GPI-Space Buchberger workflow
 "
 {
+    if(bc.measureTimings<0 || bc.measureTimings>2)
+    {
+        ERROR("measureTimings must be 0 (off), 1 (fine-grained), or 2 (whole workflow)");
+    }
+
     print(gc);
     option();
     print(bc);
@@ -180,6 +186,10 @@ RETURN: internal token output of the GPI-Space Buchberger workflow
     installdir = installdir + "/";
     workflow_opts =  workflow_opts + " --installdir " + installdir;
 
+    // The driver uses this to provide a cheap whole-workflow timer without
+    // producing timing tokens inside the Petri net.
+    workflow_opts = workflow_opts + " --measure-timings " + string(bc.measureTimings);
+
     //Parse input
     link lin = "ssi:w " + basefilename + "input";
     write(lin, t);
@@ -256,21 +266,23 @@ RETURN: internal token output of the GPI-Space Buchberger workflow
 
 
     // (4) Print Timings ////////////////////////////////////////////////////////////
-    if(bc.measureTimings!=0) {
+    if(bc.measureTimings==1) {
         int j;
         list runtimes =  list(sm_result[1].data[2],sm_result[1].data[3]);
         bigint irl_time = runtimes[2][1][2]-runtimes[2][1][1];
+        bigint workflow_time = runtimes[2][3][1];
         print("TIMINGS (in ms):");
+        printf("workflow runtime (put_and_run):              %s ms",  workflow_time);
         //printf("starttime:                                  %s ms",  runtimes[2][1][1]);
         //printf("stoptime:                                   %s ms",  runtimes[2][1][2]);
-        printf("runtime (stoptime - starttime):             %s ms",  irl_time);       bigint runtimes_times_100 = runtimes[2][2][1]*100;
-        printf("cputime (added up over parallel processes): %s ms (%s%)", runtimes[2][2][1], runtimes_times_100 div irl_time);
+        printf("transition span (last stop - first start):  %s ms",  irl_time);       bigint runtimes_times_100 = runtimes[2][2][1]*100;
+        printf("cputime (added up over parallel processes): %s ms (%s%)", runtimes[2][2][1], runtimes_times_100 div workflow_time);
         printf("total number of transitions:                %s %n",       runtimes[2][2][2],0);
         printf("max time of a single transition:            %s ms%n",     runtimes[2][2][3],0);
         int j_max=0;
-        for(i=3; i<=size(runtimes[1]); i++) {j_max = max(j_max,size(runtimes[1][i]));}
+        for(i=4; i<=size(runtimes[1]); i++) {j_max = max(j_max,size(runtimes[1][i]));}
         string s;
-        for(i=3; i<=size(runtimes[1]); i++) {
+        for(i=4; i<=size(runtimes[1]); i++) {
         for(j=size(runtimes[1][i]); j<=j_max; j++) {runtimes[1][i] = " "+runtimes[1][i];}
         s="";
         if (runtimes[2][i][3]<0 && runtimes[2][i][1]==-1) // --> count
@@ -283,6 +295,15 @@ RETURN: internal token output of the GPI-Space Buchberger workflow
             for(j=size(string(runtimes[2][i][1])); j<=8; j++) {s = " "+s;}
             printf(runtimes[1][i]+": %s"+s+" ms  (number: %s, max time: %s ms)", runtimes[2][i][1], runtimes[2][i][2], runtimes[2][i][3]);
             }
+        }
+    }
+    else
+    {
+        if(bc.measureTimings==2)
+        {
+            list workflow_runtime_data = list(sm_result[1].data[2],sm_result[1].data[3]);
+            print("TIMINGS (in ms):");
+            printf("workflow runtime (put_and_run):              %s ms", workflow_runtime_data[2][3][1]);
         }
     }
     return(sm_result[1]);

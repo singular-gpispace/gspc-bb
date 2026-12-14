@@ -8,6 +8,7 @@
 
 #include <gspc/util/executable_path.hpp>
 
+#include <chrono>
 #include <string>
 
 namespace buchberger_module
@@ -47,6 +48,21 @@ namespace buchberger_module
     gspc::workflow const workflow_obj
       (installation_obj.workflow_all());
 
-    return gspc::client {drts}.put_and_run (workflow_obj, workflow.inputs().map());
+    gspc::client client {drts};
+    auto const measure_timings = parameters.at ("measure-timings").as<int>();
+
+    if (measure_timings == 0)
+    {
+      return client.put_and_run (workflow_obj, workflow.inputs().map());
+    }
+
+    auto const workflow_start = std::chrono::steady_clock::now();
+    auto results = client.put_and_run (workflow_obj, workflow.inputs().map());
+    auto const workflow_stop = std::chrono::steady_clock::now();
+    auto const workflow_runtime = std::chrono::duration<double, std::milli>
+      (workflow_stop - workflow_start).count();
+    results.emplace ("workflow_runtime", workflow_runtime);
+
+    return results;
   }
 }

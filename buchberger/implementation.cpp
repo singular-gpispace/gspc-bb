@@ -611,7 +611,7 @@ void singular_init(std::string const& base_filename,
   }
 
   stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-  if ((*measure_timings)!=0) {
+  if ((*measure_timings)==1) {
     (*runtime)[(std::string) "reading input ideal in init"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
   }
 
@@ -796,14 +796,14 @@ void singular_init(std::string const& base_filename,
 
   omUpdateInfo();
   long max_mem = om_Info.MaxBytesSystem / 1024;
-  if ((*measure_timings)!=0) {
+  if ((*measure_timings)==1) {
     (*runtime)[(std::string) "memory used in NF_of_spoly"] = GpiList({-1.0, -1.0, -1.0, max_mem});
     double current_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
     (*runtime)[ids] = GpiList({-1.0, -1.0, current_time, max_mem});
   }
 
   stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-  if ((*measure_timings)!=0) {
+  if ((*measure_timings)==1) {
     (*runtime)[(std::string) "saving initial ideal elements in init"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
   }
 
@@ -865,7 +865,7 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
       throw std::runtime_error("could not add generator to Singular reducer strategy");
   }
   stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-  if (measure_timings != 0) {
+  if (measure_timings == 1) {
     // Keep the established report key; this now also includes inserting newly
     // read generators into the persistent Singular strategy.
     (*runtime)[(std::string) "reading generators in NF_of_spoly (static)"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
@@ -1025,7 +1025,7 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
     Pair.Delete();
 
     stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-    if (measure_timings!=0) {
+    if (measure_timings==1) {
       (*runtime)[(std::string) "applying NF in NF_of_spoly"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
     }
   }
@@ -1035,7 +1035,7 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
     start_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
     poly prev_result = readPolySSI(save_filename, true);
     stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-    if (measure_timings!=0) {
+    if (measure_timings==1) {
       (*runtime)[(std::string) "reading partially reduced poly in NF_of_spoly"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
     }
 
@@ -1061,7 +1061,7 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
     //std::cout<<"----- re-reduction -----> 6-8 <-----"<<std::endl;
 
     stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-    if (measure_timings!=0) {
+    if (measure_timings==1) {
       (*runtime)[(std::string) "applying NF in NF_of_spoly"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
     }
   }
@@ -1185,7 +1185,7 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
     start_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
     writePolySSI(NF_spoly, save_filename);
     stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-    if (measure_timings!=0) {
+    if (measure_timings==1) {
       (*runtime)[(std::string) "saving partially reduced poly in NF_of_spoly"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
     }
     //std::cout<<"----- NF_spoly -----> 10.5 <-----"<<std::endl;
@@ -1202,7 +1202,7 @@ void singular_buchberger_compute_NF(std::string const& base_filename,
   //long max_mem = om_Info.MaxBytesSystem / 1024; // MEMORY measurement broken
   long max_mem = 1L;
   //std::cout<<"----- NF_spoly -----> 11.3 <-----"<<std::endl;
-  if (measure_timings!=0) {
+  if (measure_timings==1) {
     (*runtime)[(std::string) "memory used in NF_of_spoly"] = GpiList({-1.0, -1.0, -1.0, max_mem});
     //std::cout<<"----- NF_spoly -----> 11.4 <-----"<<std::endl;
     double current_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
@@ -1441,7 +1441,7 @@ void singular_buchberger_reduce_GB (std::string const& base_filename,
     omFreeBin((ADDRESS) F, sip_sideal_bin);
 
     stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-    if (measure_timings!=0) {
+    if (measure_timings==1) {
       (*runtime)[(std::string) "applying NF in reduce_GB"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
     }
   }
@@ -1462,7 +1462,7 @@ void singular_buchberger_reduce_GB (std::string const& base_filename,
     p_Norm(f, currRing);
   }
   stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-  if (measure_timings!=0) {
+  if (measure_timings==1) {
     (*runtime)[(std::string) "clearing denominators in reduce_GB"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
   }
   
@@ -1537,7 +1537,7 @@ void singular_buchberger_reduce_GB (std::string const& base_filename,
   
   
   stop_time = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-  if (measure_timings!=0) {
+  if (measure_timings==1) {
     (*runtime)[(std::string) "saving GB in files in reduce_GB"] = GpiList({-1.0, stop_time, stop_time-start_time, 1L});
   }
 }

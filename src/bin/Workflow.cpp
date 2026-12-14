@@ -17,6 +17,7 @@ namespace buchberger_module
     workflow_opts.add_options()("input", po::value<std::string>()->required());
     workflow_opts.add_options()("basefilename", po::value<std::string>()->required());
     workflow_opts.add_options()("installdir", po::value<std::string>()->required());
+    workflow_opts.add_options()("measure-timings", po::value<int>()->required());
     workflow_opts.add_options()("deleteoutputfiles", po::value<bool>()->required());
     //workflow_opts.add_options()("nworkers", po::value<long>()->required());
     //workflow_opts.add_options()("redSB", po::value<long>()->required());
@@ -113,6 +114,32 @@ namespace buchberger_module
     lists runtimes_list   = (lists) ((lists) ((lists) ((lists) out_list)->m[0].data)->m[3].data)->m[2].data;
     lists times_start_stop = (lists) (runtimes_list->m[0].data);
     lists times_sum_total  = (lists) (runtimes_list->m[1].data);
+
+    // The whole-workflow timer is measured around put_and_run in the driver.
+    // Store it in the returned statistics without routing a token through the
+    // workflow or counting it as transition CPU time.
+    for (auto const& result : valuesOnPortsMap)
+    {
+      if (result.first == "workflow_runtime")
+      {
+        long const duration = static_cast<long>
+          (std::llround (boost::get<double> (result.second)));
+        for (int ii = 2; ii <= lSize (transition_list); ++ii)
+        {
+          std::string const transition_name =
+            reinterpret_cast<char*> (transition_list->m[ii].data);
+          if (transition_name == "WORKFLOW TOTAL")
+          {
+            lists times_sum = (lists) (runtimes_list->m[ii].data);
+            times_sum->m[0].data = (void*) (char*) duration;
+            times_sum->m[1].data = (void*) (char*) 1L;
+            times_sum->m[2].data = (void*) (char*) duration;
+            break;
+          }
+        }
+        break;
+      }
+    }
 
     double algorithm_starttime = 0L;
     bool prot = false;

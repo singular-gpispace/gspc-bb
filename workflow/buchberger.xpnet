@@ -77,7 +77,7 @@
 				<out name="bba_options" type="bitset"/>
 				<out name="singular_options" type="bitset"/>
 				<out name="NF_list" type="list"/>
-				<out name="runtime" type="map"/>
+				<out name="runtime_out" type="list"/>
 				<out name="balNF" type="list"/>
 				<out name="NF" type="list"/>
 				<out name="BB_finished" type="list"/>
@@ -93,7 +93,7 @@
 				<out name="syzygy_indices" type="set"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_init(NF_list, started_indices, installdir, degBounds, nworkers, runtime, base_filename, input, r, M_initial, final_M, ecarts_GB, bba_options, singular_options, balNF, blacklist_version, BB_finished, NF, syz_comp, red_syz, measure_timings, job_queue_running, max_batch_size, head_size_factor, target_time, current_time, mv_avg_base, rank, syzygy_indices)">
+							  function="function_init(NF_list, started_indices, installdir, degBounds, nworkers, runtime_out, base_filename, input, r, M_initial, final_M, ecarts_GB, bba_options, singular_options, balNF, blacklist_version, BB_finished, NF, syz_comp, red_syz, measure_timings, job_queue_running, max_batch_size, head_size_factor, target_time, current_time, mv_avg_base, rank, syzygy_indices)">
 				  <cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -105,6 +105,7 @@
 					<cinclude href="sys/types.h"/>
 
 					<code><![CDATA[
+						GpiMap runtime;
 						double runtime_start = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
 						//std::cout << runtime_start << ": ENTERING INIT " << std::endl;
 
@@ -437,8 +438,7 @@
 						//QQ serialize_queue(Q, base_filename+"queue/Q", nvars);
 
 						double runtime_stop = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-						if (measure_timings != 
-0) {
+						if (measure_timings == 1) {
 							/*
 							runtime[(std::string) "PRODUCT CRITERION"] = GpiList({-1.0, -1.0, -1.0, prodcrit_counter});
 							runtime[(std::string) "DIFFERENT COMPONENT"] = GpiList({-1.0, -1.0, -1.0,  diff_comp_counter});
@@ -446,6 +446,7 @@
 							runtime[(std::string) "DEGREE BOUND"] = GpiList({-1.0, -1.0, -1.0, degbound_counter});
 							*/
 							runtime["TRANSITION "+singular_function_name+" TOTAL"] = GpiList({runtime_start, runtime_stop, runtime_stop-runtime_start, 1L});
+							runtime_out.emplace_back(runtime);
 						}
 
 						//std::cout << "EXITING " << singular_function_name << std::endl;
@@ -463,7 +464,7 @@
 			<connect-out-many port="final_M" place="place_M"/>
 			<connect-out port="ecarts_GB" place="place_ecarts_GB"/>
 			<connect-out port="NF_list" place="place_NF_list"/>
-			<connect-out port="runtime" place="place_runtime"/>
+			<connect-out-many port="runtime_out" place="place_runtime"/>
 			<connect-out port="bba_options" place="place_bba_options"/>
 			<connect-out port="singular_options" place="place_singular_options"/>
 			<connect-out port="job_queue_running" place="place_job_queue_running"/>
@@ -547,10 +548,10 @@
 				<inout name="balNF" type="control"/>
 				<out name="started_indices_out" type="list"/>
 				<out name="NF" type="list"/>
-				<out name="runtime" type="map"/>
+				<out name="runtime_out" type="list"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_NF_of_spoly(runtime, base_filename, singular_options, bba_options, r, syz_comp, red_syz, target_time, measure_timings, started_indices, started_indices_out, NF, blacklist_version)">
+							  function="function_NF_of_spoly(runtime_out, base_filename, singular_options, bba_options, r, syz_comp, red_syz, target_time, measure_timings, started_indices, started_indices_out, NF, blacklist_version)">
 					<cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -562,6 +563,7 @@
 					<cinclude href="boost/thread/thread.hpp"/>
 
 					<code><![CDATA[
+						GpiMap runtime;
 						if (started_indices.size()==0) std::cout << "WARNING: NF_of_spoly called with empty started_indices" << std::endl;
 						//std::cout << "ENTERING NF_of_spoly" << std::endl;
 						std::string singular_function_name = "NF_of_spoly";
@@ -624,9 +626,10 @@
 								break;
 							}
 						}
-						if (measure_timings != 0) {
+						if (measure_timings == 1) {
 							runtime["TRANSITION "+singular_function_name+" TOTAL"] = GpiList({runtime_start, runtime_tmp, runtime_tmp-runtime_start, 1L});
 							runtime[(std::string) "BLACKLIST SKIPS BEFORE NF"] = GpiList({-1.0, -1.0, -1.0, blacklist_skip_counter});
+							runtime_out.emplace_back(runtime);
 						}
 						//std::cout << runtime_start << ": EXITING " << singular_function_name << std::endl;
 					]]></code>
@@ -645,7 +648,7 @@
 			<connect-inout port="balNF" place="place_balNF"/>
 			<connect-out-many port="started_indices_out" place="place_started_indices"/>
 			<connect-out-many port="NF" place="place_NF"/>
-			<connect-out port="runtime" place="place_runtime"/>
+			<connect-out-many port="runtime_out" place="place_runtime"/>
 		</transition>
 
 
@@ -700,13 +703,13 @@
 				<out name="started_indices" type="list"/>
 				<out name="enable_update_Q_1_out" type="control"/>
 				<out name="paused_indices" type="list"/>
-				<out name="runtime" type="map"/>
+				<out name="runtime_out" type="list"/>
 				<out name="enable_get_NF_list" type="control"/>
 				<out name="BB_finished" type="list"/>
 				<out name="final_M" type="list"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_update_Q(paused_indices, NF_list_input, enable_get_NF_list, installdir, degBounds, runtime, base_filename, r_in, ecarts_GB_in, n_syzygies, syzygy_indices, M_initial, final_M, BB_finished, blacklist_version, nT_started_indices, nworkers, job_queue_running, started_indices, enable_update_Q_1_out, target_time, current_time, max_batch_size, head_size_factor, singular_options, bba_options, syz_comp, red_syz, rank, measure_timings)">
+							  function="function_update_Q(paused_indices, NF_list_input, enable_get_NF_list, installdir, degBounds, runtime_out, base_filename, r_in, ecarts_GB_in, n_syzygies, syzygy_indices, M_initial, final_M, BB_finished, blacklist_version, nT_started_indices, nworkers, job_queue_running, started_indices, enable_update_Q_1_out, target_time, current_time, max_batch_size, head_size_factor, singular_options, bba_options, syz_comp, red_syz, rank, measure_timings)">
 				  <cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -718,6 +721,7 @@
 
 					<code><![CDATA[
 
+					GpiMap runtime;
 					double runtime_start = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
 					std::string singular_function_name = "update_Q";
 					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": START " << std::endl;
@@ -1428,7 +1432,7 @@
 					// (I) runtime (and other) measurements
 					//QUEUE std::cout << runtime_start << ": " << singular_function_name << ": (I) runtime" << std::endl;
 					double runtime_stop = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-					if (measure_timings != 0) {
+					if (measure_timings == 1) {
 						runtime[(std::string) "PRODUCT CRITERION"] = GpiList({-1.0, -1.0, -1.0,  prodcrit_counter});
 						runtime[(std::string) "DIFFERENT COMPONENT"] = GpiList({-1.0, -1.0, -1.0,  diff_comp_counter});
 						runtime[(std::string) "CHAIN CRITERION"] = GpiList({-1.0, -1.0, -1.0, chaincrit_counter});
@@ -1437,6 +1441,7 @@
 						runtime[(std::string) "S-PAIRS REMOVED WITH CANCELLED ELEMENTS"] = GpiList({-1.0, -1.0, -1.0, cancelled_element_spair_counter});
 						runtime[(std::string) "CANCELLED S-PAIRS"] = GpiList({-1.0, -1.0, -1.0,  cancelled_s_pair_counter});
 						runtime["TRANSITION "+singular_function_name+" TOTAL"] = GpiList({runtime_start, runtime_stop, runtime_stop-runtime_start, 1L});
+						runtime_out.emplace_back(runtime);
 					}
 
 					// (J) delete Q if done
@@ -1473,7 +1478,7 @@
 			<connect-inout port="syzygy_indices" place="place_syzygy_indices"/>
 			<connect-read port="M_initial" place="place_M_initial"/>
 			<connect-inout port="job_queue_running" place="place_job_queue_running"/>
-			<connect-out port="runtime" place="place_runtime"/>
+			<connect-out-many port="runtime_out" place="place_runtime"/>
 			<connect-out port="enable_update_Q_1_out" place="place_enable_update_Q_1"/>
 			<connect-out port="enable_get_NF_list" place="place_enable_get_NF_list"/>
 			<connect-out-many port="started_indices" place="place_started_indices"/>
@@ -1597,10 +1602,10 @@
 				<out name="generator_indices" type="list"/>
 				<out name="needed_indices" type="list"/>
 				<out name="output" type="string"/>
-				<out name="runtime" type="map"/>
+				<out name="runtime_out" type="list"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_minimize_GB(runtime, base_filename, installdir, singular_options, M, n_syzygies, generator_indices, needed_indices, output, syzygy_indices, syz_comp, red_syz, measure_timings)">
+							  function="function_minimize_GB(runtime_out, base_filename, installdir, singular_options, M, n_syzygies, generator_indices, needed_indices, output, syzygy_indices, syz_comp, red_syz, measure_timings)">
 				  <cinclude href="interface/buchberger_interface.hpp"/>
 					<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -1610,6 +1615,7 @@
 					<cinclude href="boost/thread/thread.hpp"/>
 
 					<code><![CDATA[
+						GpiMap runtime;
 						//std::cout << "ENTERING minimize_GB" << std::endl;
 						double runtime_start = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
 
@@ -1712,8 +1718,9 @@
 						#endif
 						
 						double runtime_stop = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-						if (measure_timings != 0) {
+						if (measure_timings == 1) {
 							runtime["TRANSITION "+singular_function_name+" TOTAL"] = GpiList({runtime_start, runtime_stop, runtime_stop-runtime_start, 1L});
+							runtime_out.emplace_back(runtime);
 						}
 
 						//std::cout << "EXITING " << singular_function_name << std::endl;
@@ -1734,7 +1741,7 @@
 			<connect-out port="generator_indices" place="place_generator_indices"/>
 			<connect-out port="output" place="place_output"/>
 			<connect-out-many port="needed_indices" place="place_needed_indices"/>
-			<connect-out port="runtime" place="place_runtime"/>
+			<connect-out-many port="runtime_out" place="place_runtime"/>
 		</transition>
 
 
@@ -1768,10 +1775,10 @@
 				<in name="generator_indices" type="list"/>
 				<in name="bba_options" type="bitset"/>
 				<in name="needed_indices" type="needed_index"/>
-				<out name="runtime" type="map"/>
+				<out name="runtime_out" type="list"/>
 				<module name="singular_buchberger"
 								require_function_unloads_without_rest="false"
-								function="function_reduce_GB(runtime, base_filename, singular_options, syz_comp, red_syz, generator_indices, bba_options, needed_indices, measure_timings)">
+								function="function_reduce_GB(runtime_out, base_filename, singular_options, syz_comp, red_syz, generator_indices, bba_options, needed_indices, measure_timings)">
 					<cinclude href="interface/buchberger_interface.hpp"/>
 					<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -1779,6 +1786,7 @@
 					<cinclude href="chrono"/>
 					<cinclude href="boost/thread/thread.hpp"/>
 					<code><![CDATA[
+						GpiMap runtime;
 					//std::cout << "ENTERING reduce_GB" << std::endl;
 						double runtime_start = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
 
@@ -1797,7 +1805,7 @@
 							}
 
 							double read_poly_stop = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-							if (measure_timings != 0) {
+							if (measure_timings == 1) {
 								runtime[(std::string) "reading generators in reduce_GB (static)"] = GpiList({-1.0, read_poly_stop, read_poly_stop-read_poly_start, 1L});
 							}
 						}
@@ -1815,8 +1823,9 @@
 						}
 
 						double runtime_stop = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-						if (measure_timings != 0) {
+						if (measure_timings == 1) {
 							runtime["TRANSITION "+singular_function_name+" TOTAL"] = GpiList({runtime_start, runtime_stop, runtime_stop-runtime_start, 1L});
+							runtime_out.emplace_back(runtime);
 						}
 
 						//std::cout << "EXITING " << singular_function_name << std::endl;
@@ -1831,7 +1840,7 @@
 			<connect-read port="generator_indices" place="place_generator_indices"/>
 			<connect-read port="bba_options" place="place_bba_options"/>
 			<connect-in port="needed_indices" place="place_needed_indices"/>
-			<connect-out port="runtime" place="place_runtime"/>
+			<connect-out-many port="runtime_out" place="place_runtime"/>
 		</transition>
 
 
