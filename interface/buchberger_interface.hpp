@@ -767,6 +767,12 @@ poly read_generator (std::string const& base_filename,
                      bitset const& singular_options);
 
 NO_NAME_MANGLING
+int read_generator_ecart(std::string const& base_filename, int k);
+
+NO_NAME_MANGLING
+void write_generator_ecart(std::string const& base_filename, int k, int ecart);
+
+NO_NAME_MANGLING
 void singular_buchberger_reduce_GB(std::string const& base_filename,
                                    std::vector<poly> const& generators,
                                    int generator_name,

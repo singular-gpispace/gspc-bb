@@ -649,7 +649,9 @@ void singular_init(std::string const& base_filename,
     writePolySSI(f1, base_filename+"intermediate_files/f1");
 
     int l = 0;
-    ecarts_GB.push_back((int) (p_LDeg(f1,&l,currRing)-p_FDeg(f1,currRing)));
+    int const ecart = (int) (p_LDeg(f1,&l,currRing)-p_FDeg(f1,currRing));
+    ecarts_GB.push_back(ecart);
+    write_generator_ecart(base_filename, 1, ecart);
 
     int ind=2;
     for(int i=1; i<F->ncols; i++)
@@ -1201,6 +1203,32 @@ poly read_generator (std::string const& base_filename,
   poly res = readPolySSI(base_filename+"intermediate_files/f"+std::to_string(k),false);
   //std::cout << "read generator " << k << showOption() << std::endl;
   return res;
+}
+
+
+NO_NAME_MANGLING
+int read_generator_ecart(std::string const& base_filename, int k)
+{
+  std::string const filename = base_filename+"intermediate_files/e"+std::to_string(k);
+  std::ifstream file(filename);
+  int ecart;
+  if (!(file >> ecart))
+  {
+    throw std::runtime_error("could not read generator ecart from " + filename);
+  }
+  return ecart;
+}
+
+
+NO_NAME_MANGLING
+void write_generator_ecart(std::string const& base_filename, int k, int ecart)
+{
+  std::string const filename = base_filename+"intermediate_files/e"+std::to_string(k);
+  std::ofstream file(filename, std::ios::trunc);
+  if (!(file << ecart))
+  {
+    throw std::runtime_error("could not write generator ecart to " + filename);
+  }
 }
 
 
