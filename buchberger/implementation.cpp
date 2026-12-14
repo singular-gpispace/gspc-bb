@@ -1233,6 +1233,133 @@ void write_generator_ecart(std::string const& base_filename, int k, int ecart)
 
 
 NO_NAME_MANGLING
+void write_blacklist_delta(std::string const& base_filename,
+                           long version,
+                           GpiSet const& previous_blacklist,
+                           GpiSet const& blacklist)
+{
+  std::string const filename = base_filename+"intermediate_files/blacklist_"+std::to_string(version);
+  std::ofstream file(filename, std::ios::trunc);
+  if (!file)
+  {
+    throw std::runtime_error("could not open blacklist delta " + filename);
+  }
+
+  auto const index_from_variant = [] (GpiVariant const& value) -> int
+  {
+    if (int const* index = boost::get<int>(&value))
+    {
+      return *index;
+    }
+    if (long const* index = boost::get<long>(&value))
+    {
+      return static_cast<int>(*index);
+    }
+    throw std::runtime_error("non-integer blacklist index of variant type " + std::to_string(value.which()));
+  };
+
+  for (GpiVariant const& entry : blacklist)
+  {
+    if (previous_blacklist.find(entry) != previous_blacklist.end())
+    {
+      continue;
+    }
+
+    if (boost::get<int>(&entry) != nullptr || boost::get<long>(&entry) != nullptr)
+    {
+      file << 'g' << ' ' << index_from_variant(entry) << '\n';
+    }
+    else if (entry.which() == TYPE_ID(GpiList))
+    {
+      GpiList const& pair = get_list(entry);
+      if (pair.size() != 2)
+      {
+        throw std::runtime_error("invalid cancelled-pair blacklist entry");
+      }
+      GpiList::const_iterator it = pair.begin();
+      int const i = index_from_variant(*it++);
+      int const j = index_from_variant(*it);
+      file << 'p' << ' ' << i << ' ' << j << '\n';
+    }
+    else if (entry.which() == TYPE_ID(GpiSet))
+    {
+      GpiSet const& pair = get_set(entry);
+      if (pair.size() != 2)
+      {
+        throw std::runtime_error("invalid exception-pair blacklist entry");
+      }
+      GpiSet::const_iterator it = pair.begin();
+      int const i = index_from_variant(*it++);
+      int const j = index_from_variant(*it);
+      file << 'e' << ' ' << i << ' ' << j << '\n';
+    }
+    else
+    {
+      throw std::runtime_error("unsupported blacklist entry type");
+    }
+  }
+
+  if (!file)
+  {
+    throw std::runtime_error("could not write blacklist delta " + filename);
+  }
+}
+
+
+NO_NAME_MANGLING
+void read_blacklist_delta(std::string const& base_filename,
+                          long version,
+                          GpiSet& blacklist)
+{
+  std::string const filename = base_filename+"intermediate_files/blacklist_"+std::to_string(version);
+  std::ifstream file(filename);
+  if (!file)
+  {
+    throw std::runtime_error("could not open blacklist delta " + filename);
+  }
+
+  char kind;
+  while (file >> kind)
+  {
+    int i;
+    if (!(file >> i))
+    {
+      throw std::runtime_error("could not read blacklist delta " + filename);
+    }
+
+    if (kind == 'g')
+    {
+      blacklist.emplace(i);
+      continue;
+    }
+
+    int j;
+    if (!(file >> j))
+    {
+      throw std::runtime_error("could not read blacklist delta " + filename);
+    }
+    if (kind == 'p')
+    {
+      blacklist.emplace(GpiList({i,j}));
+    }
+    else if (kind == 'e')
+    {
+      blacklist.emplace(GpiSet({i,j}));
+    }
+    else
+    {
+      throw std::runtime_error("unknown blacklist delta entry in " + filename);
+    }
+  }
+
+  if (!file.eof())
+  {
+    throw std::runtime_error("could not read blacklist delta " + filename);
+  }
+}
+
+
+NO_NAME_MANGLING
 void singular_buchberger_reduce_GB (std::string const& base_filename,
                                     std::vector<poly> const& generators,
                                     int generator_name,

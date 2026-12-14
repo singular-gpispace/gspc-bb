@@ -773,6 +773,17 @@ NO_NAME_MANGLING
 void write_generator_ecart(std::string const& base_filename, int k, int ecart);
 
 NO_NAME_MANGLING
+void write_blacklist_delta(std::string const& base_filename,
+                           long version,
+                           GpiSet const& previous_blacklist,
+                           GpiSet const& blacklist);
+
+NO_NAME_MANGLING
+void read_blacklist_delta(std::string const& base_filename,
+                          long version,
+                          GpiSet& blacklist);
+
+NO_NAME_MANGLING
 void singular_buchberger_reduce_GB(std::string const& base_filename,
                                    std::vector<poly> const& generators,
                                    int generator_name,

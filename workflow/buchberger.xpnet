@@ -32,7 +32,7 @@
 		<place name="place_needed_indices" type="needed_index"/>
 		<place name="place_generator_indices" type="list"/>
 		<place name="place_ecarts_GB" type="list"/>
-		<place name="place_blacklist" type="set"/>
+		<place name="place_blacklist_version" type="long"/>
 		<place name="place_degBounds" type="list"/>
 		<place name="place_nworkers" type="unsigned long"/>
 		<place name="place_runtime" type="map"/>
@@ -68,7 +68,7 @@
 				<out name="degBounds" type="list"/>
 				<out name="started_indices" type="list"/>
 				<out name="job_queue_running" type="set"/>
-				<out name="blacklist" type="set"/>
+				<out name="blacklist_version" type="long"/>
 				<out name="r" type="int"/>
 				<out name="M" type="list"/>
 				<out name="ecarts_GB" type="list"/>
@@ -91,7 +91,7 @@
 				<out name="syzygy_indices" type="set"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_init(NF_list, started_indices, installdir, degBounds, nworkers, runtime, base_filename, input, r, M, ecarts_GB, bba_options, singular_options, balNF, blacklist, BB_finished, NF, syz_comp, red_syz, measure_timings, job_queue_running, max_batch_size, head_size_factor, target_time, current_time, mv_avg_base, rank, syzygy_indices)">
+							  function="function_init(NF_list, started_indices, installdir, degBounds, nworkers, runtime, base_filename, input, r, M, ecarts_GB, bba_options, singular_options, balNF, blacklist_version, BB_finished, NF, syz_comp, red_syz, measure_timings, job_queue_running, max_batch_size, head_size_factor, target_time, current_time, mv_avg_base, rank, syzygy_indices)">
 				  <cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -111,7 +111,7 @@
 						// static initializations
 						job_queue_running = GpiSet({});
 						NF_list = GpiList({});
-						blacklist = GpiSet({});
+						blacklist_version = 0L;
 						syzygy_indices = GpiSet({});
 
 						std::string singular_function_name = "init";
@@ -454,7 +454,7 @@
 			<connect-in port="input" place="place_input"/>
 			<connect-out port="nworkers" place="place_nworkers"/>
 			<connect-out port="degBounds" place="place_degBounds"/>
-			<connect-out port="blacklist" place="place_blacklist"/>
+			<connect-out port="blacklist_version" place="place_blacklist_version"/>
 			<connect-out port="r" place="place_r"/>
 			<connect-out port="M" place="place_M"/>
 			<connect-out port="ecarts_GB" place="place_ecarts_GB"/>
@@ -531,7 +531,7 @@
 					</properties>
 				</properties>
 				<in name="base_filename" type="string"/>
-				<in name="blacklist" type="set"/>
+				<in name="blacklist_version" type="long"/>
 				<in name="singular_options" type="bitset"/>
 				<in name="bba_options" type="bitset"/>
 				<in name="r" type="int"/>
@@ -546,7 +546,7 @@
 				<out name="runtime" type="map"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_NF_of_spoly(runtime, base_filename, singular_options, bba_options, r, syz_comp, red_syz, target_time, measure_timings, started_indices, started_indices_out, NF, blacklist)">
+							  function="function_NF_of_spoly(runtime, base_filename, singular_options, bba_options, r, syz_comp, red_syz, target_time, measure_timings, started_indices, started_indices_out, NF, blacklist_version)">
 					<cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -564,6 +564,21 @@
 						double runtime_start = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
 						double runtime_tmp = runtime_start;
 						int NF_size=0;
+						long blacklist_skip_counter=0L;
+						static std::string blacklist_base_filename;
+						static long cached_blacklist_version = 0L;
+						static GpiSet cached_blacklist;
+						if (blacklist_base_filename != base_filename || blacklist_version < cached_blacklist_version)
+						{
+							blacklist_base_filename = base_filename;
+							cached_blacklist_version = 0L;
+							cached_blacklist.clear();
+						}
+						while (cached_blacklist_version < blacklist_version)
+						{
+							++cached_blacklist_version;
+							RESOLVE_INTERFACE_FUNCTION(read_blacklist_delta) (base_filename, cached_blacklist_version, cached_blacklist);
+						}
 						for (GpiList::const_iterator sit=started_indices.begin(); sit!=started_indices.end(); ++sit)
 						{
 							int started_indices_i      = boost::get<int>(peek("i"     ,*sit)->get());
@@ -574,11 +589,12 @@
 							int started_indices_deg_l_spoly = boost::get<int>(peek("deg_l_spoly",*sit)->get());
 
 
-							bool i_cancelled  = (blacklist.find(started_indices_i)                             !=blacklist.end());
-							bool j_cancelled  = (blacklist.find(started_indices_j)                             !=blacklist.end());
-							bool ij_excepted  = (blacklist.find(GpiSet ({started_indices_i,started_indices_j}))!=blacklist.end());
-							bool ij_cancelled = (blacklist.find(GpiList({started_indices_i,started_indices_j}))!=blacklist.end());
+							bool i_cancelled  = (cached_blacklist.find(started_indices_i)                             !=cached_blacklist.end());
+							bool j_cancelled  = (cached_blacklist.find(started_indices_j)                             !=cached_blacklist.end());
+							bool ij_excepted  = (cached_blacklist.find(GpiSet ({started_indices_i,started_indices_j}))!=cached_blacklist.end());
+							bool ij_cancelled = (cached_blacklist.find(GpiList({started_indices_i,started_indices_j}))!=cached_blacklist.end());
 							if (started_indices_i!=started_indices_j && ((i_cancelled || j_cancelled) && !ij_excepted) || (i_cancelled && j_cancelled) || ij_cancelled) {
+								blacklist_skip_counter++;
 								continue;
 							}
 
@@ -625,13 +641,14 @@
 						}
 						if (measure_timings != 0) {
 							runtime["TRANSITION "+singular_function_name+" TOTAL"] = GpiList({runtime_start, runtime_tmp, runtime_tmp-runtime_start, 1L});
+							runtime[(std::string) "BLACKLIST SKIPS BEFORE NF"] = GpiList({-1.0, -1.0, -1.0, blacklist_skip_counter});
 						}
 						//std::cout << runtime_start << ": EXITING " << singular_function_name << std::endl;
 					]]></code>
 				</module>
 			</defun>
 			<connect-read port="base_filename" place="place_base_filename"/>
-			<connect-read port="blacklist" place="place_blacklist"/>
+			<connect-read port="blacklist_version" place="place_blacklist_version"/>
 			<connect-read port="singular_options" place="place_singular_options"/>
 			<connect-read port="bba_options" place="place_bba_options"/>
 			<connect-read port="r" place="place_r"/>
@@ -679,7 +696,7 @@
 				<in name="NF_list_input" type="list"/>
 				<inout name="r_in" type="int"/>
 				<inout name="ecarts_GB_in" type="list"/>
-				<inout name="blacklist" type="set"/>
+				<inout name="blacklist_version" type="long"/>
 				<in name="enable_update_Q_1" type="control"/>
 				<in name="target_time" type="long"/>
 				<in name="current_time" type="moving_avg"/>
@@ -703,7 +720,7 @@
 				<out name="BB_finished" type="list"/>
 				<module name="singular_buchberger"
 							  require_function_unloads_without_rest="false"
-							  function="function_update_Q(paused_indices, NF_list_input, enable_get_NF_list, installdir, degBounds, runtime, base_filename, r_in, ecarts_GB_in, n_syzygies, syzygy_indices, M, BB_finished, blacklist, nT_started_indices, nworkers, job_queue_running, started_indices, enable_update_Q_1_out, target_time, current_time, max_batch_size, head_size_factor, singular_options, bba_options, syz_comp, red_syz, rank, measure_timings)">
+							  function="function_update_Q(paused_indices, NF_list_input, enable_get_NF_list, installdir, degBounds, runtime, base_filename, r_in, ecarts_GB_in, n_syzygies, syzygy_indices, M, BB_finished, blacklist_version, nT_started_indices, nworkers, job_queue_running, started_indices, enable_update_Q_1_out, target_time, current_time, max_batch_size, head_size_factor, singular_options, bba_options, syz_comp, red_syz, rank, measure_timings)">
 				  <cinclude href="interface/buchberger_interface.hpp"/>
 						<cinclude href="gspc/util/dynamic_linking.hpp"/>
 					<cinclude href="boost/variant.hpp"/>
@@ -722,6 +739,7 @@
 					std::string prot_str="";
 
 					int r = r_in;
+					static GpiSet blacklist;
 					GpiSet new_blacklist(blacklist);
 
 					#ifdef DEBUG_BBA
@@ -779,6 +797,7 @@
 					long chaincrit_counter = 0L;
 					long degbound_counter  = 0L;
 					long cancelled_element_counter = 0L;
+					long cancelled_element_spair_counter = 0L;
 					long cancelled_s_pair_counter  = 0L;
 
 					std::set<std::pair<int,int> > zero_reductions = {};  //get_set(NF_list_input.at((int) 0));
@@ -1155,7 +1174,9 @@
 											#ifdef DEBUGFILE_BBA
 											debugfile << "\nDeleting index " << i << " from Q due to cancelled element";
 											#endif
+											long const queue_size_before_cancelled_element = RESOLVE_INTERFACE_FUNCTION(queue_size) (Q);
 											Q_size = RESOLVE_INTERFACE_FUNCTION(queue_delete_i) (Q, i, r, "cancelled_element", nsyzpairs, i_is_syzygy);
+											cancelled_element_spair_counter += queue_size_before_cancelled_element-Q_size;
 											//QUEUE std::cout << " (4) queue_delete_i (cancelled_element) after:  entries:" << Q.entries_size() << ", references:" << Q.references_size() << ", EQUAL:" << (Q.entries_size()==Q.references_size() ? "TRUE" : "FALSE") << std::endl;
 											cancelled_element_counter++;
 										}
@@ -1303,11 +1324,17 @@
 					//if (new_blacklist.size()>new_blacklist.size()) std::cout << "new_blacklist size: " << new_blacklist.size() << ", new_blacklist size: " << new_blacklist.size() << std::endl;
 					if(Q_size>0)
 					{
-						if (r>r_in || new_blacklist.size()>blacklist.size())
+						if (new_blacklist.size()>blacklist.size())
+						{
+							long const next_blacklist_version = blacklist_version + 1L;
+							RESOLVE_INTERFACE_FUNCTION(write_blacklist_delta) (base_filename, next_blacklist_version, blacklist, new_blacklist);
+							blacklist = new_blacklist;
+							blacklist_version = next_blacklist_version;
+						}
+						if (r>r_in)
 						{
 							r_in = r;
 							ecarts_GB_in = new_ecarts_GB;
-							blacklist = new_blacklist;
 						}
 					}
 					else // queue empty ==> terminate Buchberger algorithm
@@ -1417,6 +1444,7 @@
 						runtime[(std::string) "CHAIN CRITERION"] = GpiList({-1.0, -1.0, -1.0, chaincrit_counter});
 						runtime[(std::string) "DEGREE BOUND"] = GpiList({-1.0, -1.0, -1.0, degbound_counter});
 						runtime[(std::string) "CANCELLED ELEMENTS"] = GpiList({-1.0, -1.0, -1.0,  cancelled_element_counter});
+						runtime[(std::string) "S-PAIRS REMOVED WITH CANCELLED ELEMENTS"] = GpiList({-1.0, -1.0, -1.0, cancelled_element_spair_counter});
 						runtime[(std::string) "CANCELLED S-PAIRS"] = GpiList({-1.0, -1.0, -1.0,  cancelled_s_pair_counter});
 						runtime["TRANSITION "+singular_function_name+" TOTAL"] = GpiList({runtime_start, runtime_stop, runtime_stop-runtime_start, 1L});
 					}
@@ -1438,7 +1466,7 @@
 			<connect-read port="degBounds" place="place_degBounds"/>
 			<connect-inout port="r_in" place="place_r"/>
 			<connect-inout port="ecarts_GB_in" place="place_ecarts_GB"/>
-			<connect-inout port="blacklist" place="place_blacklist"/>
+			<connect-inout port="blacklist_version" place="place_blacklist_version"/>
 			<connect-read port="target_time" place="place_target_time"/>
 			<connect-read port="current_time" place="place_current_time"/>
 			<connect-read port="max_batch_size" place="place_max_batch_size"/>
